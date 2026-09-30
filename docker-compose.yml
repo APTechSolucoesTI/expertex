@@ -73,16 +73,6 @@ services:
       interval: 10s
       timeout: 5s
       retries: 12
-    labels:
-      # The server also hosts APFiscal on the same hostname. An explicit
-      # priority guarantees that Expertex owns only its isolated subpath.
-      traefik.enable: "true"
-      traefik.http.routers.expertex-custom-websecure.rule: "Host(`apfiscal.aptechinfo.com.br`) && (Path(`/expertex`) || PathPrefix(`/expertex/`))"
-      traefik.http.routers.expertex-custom-websecure.entrypoints: "websecure"
-      traefik.http.routers.expertex-custom-websecure.priority: "1000"
-      traefik.http.routers.expertex-custom-websecure.tls: "true"
-      traefik.http.routers.expertex-custom-websecure.service: "expertex-custom-websecure"
-      traefik.http.services.expertex-custom-websecure.loadbalancer.server.port: "3000"
 
 volumes:
   expertex-postgres-data:
