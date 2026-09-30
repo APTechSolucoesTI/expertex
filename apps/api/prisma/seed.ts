@@ -28,7 +28,6 @@ const roleRules: Record<string, string[]> = {
   Produção: [
     'orders:view',
     'orders:create',
-    'orders:change_production',
     'customers:view',
     'products:view',
     'materials:view',

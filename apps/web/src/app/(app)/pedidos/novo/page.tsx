@@ -1,6 +1,6 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -55,6 +55,7 @@ type OrderForm = {
 };
 export default function NewOrderPage() {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const customers = useQuery({
     queryKey: ["customers-options"],
     queryFn: () => api<ListResult<Option>>("/customers?pageSize=100"),
@@ -94,7 +95,16 @@ export default function NewOrderPage() {
         method: "POST",
         body: JSON.stringify(values),
       });
-      toast.success("Ordem criada e histórico iniciado.");
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["pcp"] }),
+        queryClient.invalidateQueries({ queryKey: ["pcp-calendar"] }),
+        queryClient.invalidateQueries({ queryKey: ["orders-production"] }),
+        queryClient.invalidateQueries({
+          queryKey: ["orders-production-calendar"],
+        }),
+        queryClient.invalidateQueries({ queryKey: ["orders"] }),
+      ]);
+      toast.success("Ordem criada e disponibilizada no PCP.");
       router.push(`/pedidos/${created.id}`);
     } catch (error) {
       toast.error(
@@ -106,7 +116,7 @@ export default function NewOrderPage() {
     <>
       <PageHeader
         title="Nova ordem de produção"
-        description="Cadastre a OS operacional, seus prazos, produtos e materiais. Valores são definidos posteriormente pelo administrativo."
+        description="Cadastre a OS operacional com seus prazos, produtos e materiais para acompanhamento da fábrica."
         action={
           <Button variant="outline" asChild>
             <Link href="/pedidos">

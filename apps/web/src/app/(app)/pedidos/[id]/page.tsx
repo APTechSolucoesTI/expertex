@@ -126,11 +126,12 @@ export default function OrderDetailPage() {
       />
     );
   const order = query.data;
-  const canViewFinancial = order.financialAccess;
+  const canViewFinancial = fromPcp && order.financialAccess;
   const canChangeProduction =
-    userQuery.data?.permissions.includes("orders:change_production") ?? false;
+    fromPcp &&
+    (userQuery.data?.permissions.includes("orders:change_production") ?? false);
   const canCancel =
-    userQuery.data?.permissions.includes("orders:edit") ?? false;
+    fromPcp && (userQuery.data?.permissions.includes("orders:edit") ?? false);
   return (
     <>
       <PageHeader

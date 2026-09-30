@@ -40,7 +40,7 @@ No Dokploy, web e API usam o mesmo domínio: a interface fica na raiz e a API em
 
 ## Banco, seed e autenticação
 
-O seed cria todas as permissões e os perfis Administrador, PCP, Produção, Financeiro, Gestão/Consulta e Cadastro/Comercial, além do administrador informado por `ADMIN_EMAIL`/`ADMIN_PASSWORD`. O perfil Produção opera as ordens sem acesso a valores; PCP e Financeiro concentram planejamento, valores, faturamento e cancelamento. Quando nenhuma senha segura é fornecida, o seed gera uma senha temporária e a mostra uma única vez no log local.
+O seed cria todas as permissões e os perfis Administrador, PCP, Produção, Financeiro, Gestão/Consulta e Cadastro/Comercial, além do administrador informado por `ADMIN_EMAIL`/`ADMIN_PASSWORD`. O perfil Produção cria e acompanha as ordens sem acesso a valores ou organização administrativa; PCP e Financeiro concentram planejamento, etapas, valores, faturamento e cancelamento. Quando nenhuma senha segura é fornecida, o seed gera uma senha temporária e a mostra uma única vez no log local.
 
 Access e refresh tokens são enviados em cookies HTTP-only. Autorizações sensíveis também são validadas na API por permissão RBAC.
 
