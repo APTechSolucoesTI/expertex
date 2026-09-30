@@ -16,6 +16,7 @@ import { orderSchema } from "@expertex/shared";
 import { api } from "@/lib/api";
 import type { ListResult } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
+import { ThirdPartyPicker } from "@/components/third-party-picker";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -49,6 +50,7 @@ type OrderForm = {
     unitValue: number;
     dueDate?: string;
     outsourced: boolean;
+    thirdPartyId?: string;
     notes: string;
     materials: Array<{ materialId: string; quantity: number; unit: string }>;
   }>;
@@ -82,6 +84,7 @@ export default function NewOrderPage() {
           quantity: 1,
           unitValue: 0,
           outsourced: false,
+          thirdPartyId: "",
           notes: "",
           materials: [],
         },
@@ -196,6 +199,7 @@ export default function NewOrderPage() {
                 quantity: 1,
                 unitValue: 0,
                 outsourced: false,
+                thirdPartyId: "",
                 notes: "",
                 materials: [],
               })
@@ -254,6 +258,7 @@ function OrderItemForm({
     control: form.control,
     name: `items.${index}.materials`,
   });
+  const outsourced = form.watch(`items.${index}.outsourced`);
   return (
     <Card className="shadow-card">
       <CardHeader className="flex-row items-center justify-between">
@@ -311,13 +316,34 @@ function OrderItemForm({
               render={({ field }) => (
                 <Checkbox
                   checked={field.value}
-                  onCheckedChange={field.onChange}
+                  onCheckedChange={(checked) => {
+                    field.onChange(checked === true);
+                    if (!checked)
+                      form.setValue(`items.${index}.thirdPartyId`, "");
+                  }}
                 />
               )}
             />
             Terceirizado
           </label>
         </div>
+        {outsourced && (
+          <Field
+            label="Terceiro responsável *"
+            error={form.formState.errors.items?.[index]?.thirdPartyId?.message}
+          >
+            <Controller
+              control={form.control}
+              name={`items.${index}.thirdPartyId`}
+              render={({ field }) => (
+                <ThirdPartyPicker
+                  value={field.value ?? ""}
+                  onChange={field.onChange}
+                />
+              )}
+            />
+          </Field>
+        )}
         <Field label="Observação do item">
           <Input {...form.register(`items.${index}.notes`)} />
         </Field>
@@ -414,6 +440,7 @@ function OrderItemForm({
     </Card>
   );
 }
+
 function Field({
   label,
   error,

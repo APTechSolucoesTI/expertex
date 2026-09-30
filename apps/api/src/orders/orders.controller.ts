@@ -25,6 +25,7 @@ import { OrdersService } from './orders.service';
 const statusSchema = z.object({
   status: z.enum(operationalStatuses),
   note: z.string().trim().max(1000).optional(),
+  thirdPartyId: z.string().uuid().optional(),
 });
 const billingSchema = z.object({
   quantity: z.coerce.number().positive(),
@@ -66,7 +67,7 @@ export class OrdersController {
   changeStatus(
     @Param('id') id: string,
     @Body(new ZodPipe(statusSchema))
-    body: { status: OperationalStatus; note?: string },
+    body: { status: OperationalStatus; note?: string; thirdPartyId?: string },
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.changeStatus(
@@ -75,6 +76,7 @@ export class OrdersController {
       body.note,
       user.id,
       user.permissions.includes('orders:edit'),
+      body.thirdPartyId,
     );
   }
   @Patch('items/:id/financial')

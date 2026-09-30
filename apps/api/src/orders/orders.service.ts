@@ -26,6 +26,7 @@ type OrderInput = {
     unitValue: number;
     dueDate?: Date;
     outsourced: boolean;
+    thirdPartyId?: string;
     notes?: string;
     materials: Array<{ materialId: string; quantity: number; unit: string }>;
   }>;
@@ -42,7 +43,7 @@ const detailInclude = {
         orderBy: { occurredAt: 'desc' as const },
       },
       billingEntries: { orderBy: { billedAt: 'desc' as const } },
-      outsourcing: true,
+      outsourcing: { include: { thirdParty: true } },
     },
   },
 } satisfies Prisma.OrderInclude;
@@ -147,6 +148,28 @@ export class OrdersService {
       throw new BadRequestException(
         'O prazo não pode ser anterior à liberação.',
       );
+    const thirdPartyIds = [
+      ...new Set(
+        data.items
+          .filter((item) => item.outsourced)
+          .map((item) => item.thirdPartyId),
+      ),
+    ];
+    if (thirdPartyIds.some((id) => !id))
+      throw new BadRequestException(
+        'Selecione um terceiro para cada item terceirizado.',
+      );
+    const thirdParties = await this.prisma.thirdParty.findMany({
+      where: { id: { in: thirdPartyIds as string[] }, active: true },
+      select: { id: true, name: true },
+    });
+    if (thirdParties.length !== thirdPartyIds.length)
+      throw new BadRequestException(
+        'Um dos terceiros selecionados está inativo ou não existe.',
+      );
+    const thirdPartyNames = new Map(
+      thirdParties.map((party) => [party.id, party.name]),
+    );
     const createdId = await this.prisma.$transaction(async (tx) => {
       const created = await tx.order.create({
         data: {
@@ -164,6 +187,16 @@ export class OrdersService {
               unitValue: canSetFinancialValues ? item.unitValue : 0,
               dueDate: item.dueDate ?? data.dueDate,
               outsourced: item.outsourced,
+              ...(item.outsourced && item.thirdPartyId
+                ? {
+                    outsourcing: {
+                      create: {
+                        thirdPartyId: item.thirdPartyId,
+                        supplier: thirdPartyNames.get(item.thirdPartyId),
+                      },
+                    },
+                  }
+                : {}),
               status: item.outsourced ? 'OUTSOURCED' : 'RELEASED',
               notes: item.notes || null,
               materials: {
@@ -205,9 +238,11 @@ export class OrdersService {
     note: string | undefined,
     userId?: string,
     canCancel = false,
+    thirdPartyId?: string,
   ) {
     const item = await this.prisma.orderItem.findUnique({
       where: { id: itemId },
+      include: { outsourcing: true },
     });
     if (!item) throw new NotFoundException('Item não encontrado.');
     if ((next === 'CANCELED' || item.status === 'CANCELED') && !canCancel)
@@ -224,6 +259,22 @@ export class OrdersService {
     };
     if (!allowed[item.status].includes(next))
       throw new BadRequestException('Transição de produção não permitida.');
+    let thirdParty: { id: string; name: string } | null = null;
+    if (next === 'OUTSOURCED') {
+      const selectedId = thirdPartyId ?? item.outsourcing?.thirdPartyId;
+      if (!selectedId)
+        throw new BadRequestException(
+          'Selecione o terceiro antes de terceirizar o item.',
+        );
+      thirdParty = await this.prisma.thirdParty.findFirst({
+        where: { id: selectedId, active: true },
+        select: { id: true, name: true },
+      });
+      if (!thirdParty)
+        throw new BadRequestException(
+          'O terceiro selecionado está inativo ou não existe.',
+        );
+    }
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
       const updated = await tx.orderItem.update({
@@ -241,6 +292,17 @@ export class OrdersService {
           outsourced: next === 'OUTSOURCED' ? true : item.outsourced,
         },
       });
+      if (thirdParty) {
+        await tx.outsourcing.upsert({
+          where: { orderItemId: itemId },
+          update: { thirdPartyId: thirdParty.id, supplier: thirdParty.name },
+          create: {
+            orderItemId: itemId,
+            thirdPartyId: thirdParty.id,
+            supplier: thirdParty.name,
+          },
+        });
+      }
       await tx.productionEvent.create({
         data: {
           orderItemId: itemId,

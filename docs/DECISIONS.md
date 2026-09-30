@@ -9,3 +9,6 @@
 7. Cadastros históricos são desativados e ordens arquivadas, evitando quebra de referência.
 8. Preferências visuais de colunas são locais por `listKey`; dados operacionais permanecem no PostgreSQL.
 9. O logo oficial foi extraído do XLSX, sem redesenho ou substituição da marca.
+10. SKU é uma identidade técnica gerada pelo servidor. O formulário de produto não aceita edição manual; a família mantém prefixo e contador transacional.
+11. A ressincronização de prefixo preserva o número de cada produto, executa todas as trocas em transação e registra auditoria por item. Alterar apenas o nome da categoria não modifica SKUs.
+12. PDFs usam um template compartilhado com a logo oficial sobre superfície clara, fonte Inter local e fallback seguro para Helvetica/texto quando um asset não puder ser carregado.

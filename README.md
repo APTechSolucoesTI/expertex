@@ -44,6 +44,14 @@ O seed cria todas as permissões e os perfis Administrador, PCP, Produção, Fin
 
 Access e refresh tokens são enviados em cookies HTTP-only. Autorizações sensíveis também são validadas na API por permissão RBAC.
 
+## SKUs e documentos
+
+O SKU de produto é gerado automaticamente a partir da família configurada. A troca de prefixo é feita somente em **Configurações**, com prévia item a item, confirmação explícita e auditoria; a sequência numérica é preservada (`COR-001` → `CR-001`). As migrations criam e relacionam as famílias iniciais sem alterar códigos históricos até que a ressincronização seja confirmada.
+
+Ordens concluídas podem gerar um PDF institucional. Dashboard, analítico e relatórios reutilizam o mesmo template com logo oficial, fonte Inter, cabeçalho, tabelas e paginação. O PDF respeita `orders:export` e nunca inclui valores quando a API não concedeu acesso financeiro.
+
+Clientes recebem códigos sequenciais imutáveis `C0001`, `C0002`…; terceiros recebem `T0001`, `T0002`…. O código é atribuído pelo PostgreSQL, não pelo formulário. A migration `202609300003_party_codes_and_third_parties` conserva os códigos antigos de clientes em `legacy_code`, importa fornecedores textuais já vinculados a terceirizações e associa os registros ao novo cadastro. Para terceirizar um item novo ou movê-lo para a etapa terceirizada, selecione um terceiro ativo.
+
 ## Importação da planilha
 
 Use `/importacoes` para fazer upload do XLSX, revisar problemas e confirmar a importação transacional. O script abaixo executa apenas a pré-validação por linha de comando:

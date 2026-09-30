@@ -74,6 +74,13 @@ export class ImportsService {
           const customerIds = new Map<string, string>();
           const productIds = new Map<string, string>();
           const orderIds = new Map<string, string>();
+          const skuFamilies = new Map(
+            (
+              await tx.productSkuFamily.findMany({
+                select: { id: true, category: true },
+              })
+            ).map((family) => [family.category, family.id]),
+          );
           for (const customerName of preview.customers) {
             const customerKey = customerName.trim().toLowerCase();
             if (customerIds.has(customerKey)) continue;
@@ -99,11 +106,15 @@ export class ImportsService {
               where: {
                 source_externalId: { source: 'legacy-xlsx', externalId },
               },
-              update: { description: productDescription },
+              update: {
+                description: productDescription,
+                skuFamilyId: skuFamilies.get('CURTAIN'),
+              },
               create: {
                 sku: `LEG-${externalId}`,
                 description: productDescription,
                 category: 'CURTAIN',
+                skuFamilyId: skuFamilies.get('CURTAIN'),
                 unit: 'UN',
                 source: 'legacy-xlsx',
                 externalId,
@@ -120,7 +131,7 @@ export class ImportsService {
                 where: {
                   source_externalId: { source: 'legacy-xlsx', externalId },
                 },
-                update: {},
+                update: { name: row.customer },
                 create: {
                   name: row.customer,
                   source: 'legacy-xlsx',
@@ -138,11 +149,12 @@ export class ImportsService {
                 where: {
                   source_externalId: { source: 'legacy-xlsx', externalId },
                 },
-                update: {},
+                update: { skuFamilyId: skuFamilies.get(row.category) },
                 create: {
                   sku: `LEG-${externalId}`,
                   description: row.product,
                   category: row.category,
+                  skuFamilyId: skuFamilies.get(row.category),
                   unit: 'UN',
                   source: 'legacy-xlsx',
                   externalId,

@@ -76,12 +76,20 @@ export type ListResult<T> = {
 export const customerSchema = z.object({
   name: z.string().trim().min(2).max(160),
   tradeName: z.string().trim().max(160).optional().or(z.literal("")),
-  code: z.string().trim().max(40).optional().or(z.literal("")),
+  notes: z.string().trim().max(2000).optional().or(z.literal("")),
+  active: z.boolean().default(true),
+});
+export const thirdPartySchema = z.object({
+  name: z.string().trim().min(2).max(160),
+  legalName: z.string().trim().max(160).optional().or(z.literal("")),
+  document: z.string().trim().max(30).optional().or(z.literal("")),
+  contact: z.string().trim().max(160).optional().or(z.literal("")),
+  phone: z.string().trim().max(40).optional().or(z.literal("")),
+  email: z.union([z.email(), z.literal("")]).optional(),
   notes: z.string().trim().max(2000).optional().or(z.literal("")),
   active: z.boolean().default(true),
 });
 export const productSchema = z.object({
-  sku: z.string().trim().min(1).max(60),
   description: z.string().trim().min(2).max(240),
   category: z.enum(productCategories),
   unit: z.string().trim().min(1).max(20).default("UN"),
@@ -111,6 +119,7 @@ export const orderSchema = z.object({
         unitValue: z.coerce.number().nonnegative().default(0),
         dueDate: z.coerce.date().optional(),
         outsourced: z.boolean().default(false),
+        thirdPartyId: z.string().uuid().optional().or(z.literal("")),
         notes: z.string().trim().max(2000).optional().or(z.literal("")),
         materials: z
           .array(
@@ -121,6 +130,9 @@ export const orderSchema = z.object({
             }),
           )
           .default([]),
+      }).refine((item) => !item.outsourced || Boolean(item.thirdPartyId), {
+        path: ["thirdPartyId"],
+        message: "Selecione o terceiro responsável.",
       }),
     )
     .min(1),
@@ -137,3 +149,41 @@ export const statusLabels: Record<OperationalStatus, string> = {
   COMPLETED: "Concluído",
   CANCELED: "Cancelado",
 };
+
+export const deadlineStatusLabels = {
+  OVERDUE: "Atrasado",
+  DUE_SOON: "Vencendo",
+  ON_TIME: "No prazo",
+  COMPLETED_EARLY: "Concluído antecipado",
+  COMPLETED_ON_TIME: "Concluído no prazo",
+  COMPLETED_LATE: "Concluído com atraso",
+} as const;
+
+export const billingStatusLabels: Record<BillingStatus, string> = {
+  PENDING: "Pendente",
+  PARTIAL: "Parcial",
+  BILLED: "Faturado",
+};
+
+export const productCategoryLabels: Record<ProductCategory, string> = {
+  CURTAIN: "Cortina",
+  BLIND: "Persiana",
+  HARDWARE: "Ferragem",
+};
+
+const domainLabels: Record<string, string> = {
+  ...statusLabels,
+  ...deadlineStatusLabels,
+  ...billingStatusLabels,
+  ...productCategoryLabels,
+};
+
+export function getDomainLabel(value?: string | null, fallback = "—") {
+  if (!value) return fallback;
+  const normalized = value.trim().toUpperCase().replaceAll("-", "_");
+  return domainLabels[normalized] ?? value;
+}
+
+export function getProductionOriginLabel(outsourced: boolean) {
+  return outsourced ? "Terceirizada" : "Produção própria";
+}

@@ -8,6 +8,7 @@ import {
   CheckCircle2,
   Clock3,
   Factory,
+  FileDown,
   Loader2,
   MessageSquarePlus,
   PackageOpen,
@@ -20,10 +21,12 @@ import { useParams, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api, formatCurrency, formatDate, formatNumber } from "@/lib/api";
+import { generateOrderPdf } from "@/lib/order-pdf";
 import type { Order, OrderItem, User } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { DataState, LoadingState } from "@/components/data-state";
 import { StatusBadge } from "@/components/status-badge";
+import { ThirdPartyPicker } from "@/components/third-party-picker";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -58,15 +61,30 @@ export default function OrderDetailPage() {
   const [quantity, setQuantity] = useState("");
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
+  const [exportingPdf, setExportingPdf] = useState(false);
+  const [outsourcingItem, setOutsourcingItem] = useState<OrderItem | null>(
+    null,
+  );
+  const [thirdPartyId, setThirdPartyId] = useState("");
   const statusMutation = useMutation({
-    mutationFn: ({ item, status }: { item: OrderItem; status: string }) =>
+    mutationFn: ({
+      item,
+      status,
+      thirdPartyId,
+    }: {
+      item: OrderItem;
+      status: string;
+      thirdPartyId?: string;
+    }) =>
       api(`/orders/items/${item.id}/status`, {
         method: "PATCH",
-        body: JSON.stringify({ status, note }),
+        body: JSON.stringify({ status, note, thirdPartyId }),
       }),
     onSuccess: () => {
       toast.success("Produção atualizada e registrada no histórico.");
       setNote("");
+      setOutsourcingItem(null);
+      setThirdPartyId("");
       qc.invalidateQueries({ queryKey: ["order", id] });
     },
     onError: (error) => toast.error(error.message),
@@ -132,6 +150,22 @@ export default function OrderDetailPage() {
     (userQuery.data?.permissions.includes("orders:change_production") ?? false);
   const canCancel =
     fromPcp && (userQuery.data?.permissions.includes("orders:edit") ?? false);
+  const canGeneratePdf =
+    order.operationalStatus === "COMPLETED" &&
+    (userQuery.data?.permissions.includes("orders:export") ?? false);
+  const exportPdf = async () => {
+    setExportingPdf(true);
+    try {
+      await generateOrderPdf(order, { includeFinancial: canViewFinancial });
+      toast.success("PDF da ordem gerado.");
+    } catch (error) {
+      toast.error(
+        error instanceof Error ? error.message : "Falha ao gerar o PDF.",
+      );
+    } finally {
+      setExportingPdf(false);
+    }
+  };
   return (
     <>
       <PageHeader
@@ -139,6 +173,20 @@ export default function OrderDetailPage() {
         description={order.customer.name}
         action={
           <div className="flex flex-wrap gap-2">
+            {canGeneratePdf && (
+              <Button
+                variant="outline"
+                onClick={exportPdf}
+                disabled={exportingPdf}
+              >
+                {exportingPdf ? (
+                  <Loader2 className="size-4 animate-spin" />
+                ) : (
+                  <FileDown className="size-4" />
+                )}
+                Gerar PDF
+              </Button>
+            )}
             {canCancel && order.operationalStatus !== "CANCELED" && (
               <Button variant="destructive" onClick={() => setCancelOpen(true)}>
                 <Ban className="size-4" /> Cancelar OS
@@ -223,6 +271,10 @@ export default function OrderDetailPage() {
                     onStatus={(status) =>
                       statusMutation.mutate({ item, status })
                     }
+                    onOutsource={() => {
+                      setOutsourcingItem(item);
+                      setThirdPartyId(item.outsourcing?.thirdPartyId ?? "");
+                    }}
                     canChangeProduction={canChangeProduction}
                     canViewFinancial={canViewFinancial}
                     onBill={() => {
@@ -269,6 +321,18 @@ export default function OrderDetailPage() {
                       ? "Possui item terceirizado"
                       : "Produção interna"}
                   </p>
+                  {order.items
+                    .filter((item) => item.outsourcing?.thirdParty)
+                    .map((item) => (
+                      <p
+                        key={item.id}
+                        className="mt-1 text-xs text-muted-foreground"
+                      >
+                        {item.product.description}:{" "}
+                        {item.outsourcing?.thirdParty?.code} ·{" "}
+                        {item.outsourcing?.thirdParty?.name}
+                      </p>
+                    ))}
                 </div>
               </CardContent>
             </Card>
@@ -347,6 +411,10 @@ export default function OrderDetailPage() {
                 item={item}
                 pending={statusMutation.isPending}
                 onStatus={(status) => statusMutation.mutate({ item, status })}
+                onOutsource={() => {
+                  setOutsourcingItem(item);
+                  setThirdPartyId(item.outsourcing?.thirdPartyId ?? "");
+                }}
                 canChangeProduction={canChangeProduction}
                 canViewFinancial={canViewFinancial}
                 onBill={() => setBilling(item)}
@@ -473,6 +541,49 @@ export default function OrderDetailPage() {
           </Card>
         </TabsContent>
       </Tabs>
+      <Dialog
+        open={!!outsourcingItem}
+        onOpenChange={(open) => !open && setOutsourcingItem(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Terceirizar produção</DialogTitle>
+            <DialogDescription>
+              Escolha a empresa responsável pela execução de{" "}
+              {outsourcingItem?.product.description}.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <Label>Terceiro responsável</Label>
+            <ThirdPartyPicker
+              value={thirdPartyId}
+              onChange={setThirdPartyId}
+              initial={outsourcingItem?.outsourcing?.thirdParty ?? null}
+            />
+          </div>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOutsourcingItem(null)}>
+              Cancelar
+            </Button>
+            <Button
+              disabled={!thirdPartyId || statusMutation.isPending}
+              onClick={() =>
+                outsourcingItem &&
+                statusMutation.mutate({
+                  item: outsourcingItem,
+                  status: "OUTSOURCED",
+                  thirdPartyId,
+                })
+              }
+            >
+              {statusMutation.isPending && (
+                <Loader2 className="size-4 animate-spin" />
+              )}
+              Confirmar terceirização
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={!!billing}
         onOpenChange={(open) => !open && setBilling(null)}
@@ -631,6 +742,7 @@ function ItemCard({
   item,
   pending,
   onStatus,
+  onOutsource,
   onBill,
   onFinancial,
   canChangeProduction,
@@ -639,6 +751,7 @@ function ItemCard({
   item: OrderItem;
   pending: boolean;
   onStatus: (status: string) => void;
+  onOutsource: () => void;
   onBill: () => void;
   onFinancial: () => void;
   canChangeProduction: boolean;
@@ -688,7 +801,7 @@ function ItemCard({
             <Button
               size="sm"
               variant="outline"
-              onClick={() => onStatus("OUTSOURCED")}
+              onClick={onOutsource}
               disabled={pending}
             >
               <Truck className="size-4" />

@@ -172,6 +172,137 @@ export class AdminService {
       create: { key, value: value as never },
     });
   }
+  productSkuFamilies() {
+    return this.prisma.productSkuFamily.findMany({
+      include: {
+        products: {
+          select: { id: true, sku: true, skuSequence: true, description: true },
+          orderBy: [{ skuSequence: 'asc' }, { createdAt: 'asc' }],
+        },
+        _count: { select: { products: true } },
+      },
+      orderBy: { name: 'asc' },
+    });
+  }
+  async updateProductSkuFamily(
+    id: string,
+    data: { name?: string; active?: boolean },
+    userId?: string,
+  ) {
+    const current = await this.prisma.productSkuFamily.findUnique({
+      where: { id },
+    });
+    if (!current) throw new NotFoundException('Família de SKU não encontrada.');
+    const updated = await this.prisma.productSkuFamily.update({
+      where: { id },
+      data,
+    });
+    await this.prisma.auditLog.create({
+      data: {
+        userId,
+        action: 'UPDATE_SKU_FAMILY',
+        entity: 'ProductSkuFamily',
+        entityId: id,
+        oldValue: { name: current.name, active: current.active },
+        newValue: data,
+      },
+    });
+    return updated;
+  }
+  async resyncProductSkuFamily(
+    id: string,
+    requestedPrefix: string,
+    userId?: string,
+  ) {
+    const prefix = requestedPrefix.trim().toUpperCase();
+    const family = await this.prisma.productSkuFamily.findUnique({
+      where: { id },
+      include: {
+        products: { orderBy: [{ skuSequence: 'asc' }, { createdAt: 'asc' }] },
+      },
+    });
+    if (!family) throw new NotFoundException('Família de SKU não encontrada.');
+    if (family.prefix === prefix)
+      throw new BadRequestException('Informe um prefixo diferente do atual.');
+    const prefixOwner = await this.prisma.productSkuFamily.findUnique({
+      where: { prefix },
+    });
+    if (prefixOwner && prefixOwner.id !== id)
+      throw new BadRequestException(
+        'Este prefixo já pertence a outra família.',
+      );
+
+    const used = new Set<number>();
+    let highest = 0;
+    const changes = family.products.map((product) => {
+      let sequence = product.skuSequence ?? 0;
+      if (sequence <= 0 || used.has(sequence)) {
+        do sequence = ++highest;
+        while (used.has(sequence));
+      }
+      used.add(sequence);
+      highest = Math.max(highest, sequence);
+      return {
+        id: product.id,
+        previousSku: product.sku,
+        sequence,
+        sku: `${prefix}-${String(sequence).padStart(3, '0')}`,
+      };
+    });
+    const collisions = await this.prisma.product.findMany({
+      where: {
+        sku: { in: changes.map((change) => change.sku) },
+        id: { notIn: changes.map((change) => change.id) },
+      },
+      select: { sku: true },
+    });
+    if (collisions.length)
+      throw new BadRequestException(
+        `A ressincronização colidiria com: ${collisions.map((item) => item.sku).join(', ')}.`,
+      );
+
+    await this.prisma.$transaction(
+      async (tx) => {
+        for (const change of changes)
+          await tx.product.update({
+            where: { id: change.id },
+            data: { sku: `SYNC-${change.id}`, skuSequence: change.sequence },
+          });
+        await tx.productSkuFamily.update({
+          where: { id },
+          data: { prefix, nextSequence: highest + 1 },
+        });
+        for (const change of changes) {
+          await tx.product.update({
+            where: { id: change.id },
+            data: { sku: change.sku },
+          });
+          await tx.auditLog.create({
+            data: {
+              userId,
+              action: 'RESYNC_SKU',
+              entity: 'Product',
+              entityId: change.id,
+              oldValue: { sku: change.previousSku },
+              newValue: { sku: change.sku, sequence: change.sequence },
+            },
+          });
+        }
+        await tx.auditLog.create({
+          data: {
+            userId,
+            action: 'RESYNC_SKU_FAMILY',
+            entity: 'ProductSkuFamily',
+            entityId: id,
+            oldValue: { prefix: family.prefix },
+            newValue: { prefix, affectedProducts: changes.length },
+          },
+        });
+      },
+      { timeout: 30000 },
+    );
+    return { prefix, updated: changes.length, changes };
+  }
   capacities() {
     return this.prisma.productionCapacity.findMany({
       orderBy: [{ date: 'asc' }, { category: 'asc' }],

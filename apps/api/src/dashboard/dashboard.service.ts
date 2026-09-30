@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { OperationalStatus, Prisma, ProductCategory } from '@prisma/client';
+import { getDomainLabel, getProductionOriginLabel } from '@expertex/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   billingStatus,
@@ -415,6 +416,7 @@ export class DashboardService {
         'Saldo',
         'Prazo',
         'Status',
+        'Execução',
         'Dias de atraso',
         'Valor',
       ],
@@ -422,12 +424,13 @@ export class DashboardService {
         item.orderNumber,
         item.customer,
         item.product,
-        item.category,
+        getDomainLabel(item.category),
         String(item.quantity),
         String(item.billedQuantity),
         String(item.pendingQuantity),
         item.dueDate.slice(0, 10),
-        `${item.status}/${item.billingStatus}`,
+        `${getDomainLabel(item.status)} / ${getDomainLabel(item.billingStatus)}`,
+        getProductionOriginLabel(item.outsourced),
         String(item.delayDays),
         String(item.totalValue),
       ]),
@@ -478,11 +481,9 @@ export class DashboardService {
         ],
         ...(productIds.length ? { productId: { in: productIds } } : {}),
         ...(categories.length
-          ? { product: { category: { in: categories as ProductCategory[] } } }
+          ? { product: { category: { in: categories } } }
           : {}),
-        ...(statuses.length
-          ? { status: { in: statuses as OperationalStatus[] } }
-          : {}),
+        ...(statuses.length ? { status: { in: statuses } } : {}),
         ...(filters.outsourced
           ? { outsourced: filters.outsourced === 'true' }
           : {}),

@@ -104,7 +104,7 @@ export default function OrdersPage() {
     queryFn: () => api<ListResult<Order>>(`/orders?${calendarParams}`),
     enabled: tab === "calendar",
   });
-  const orders = query.data?.items ?? [];
+  const orders = useMemo(() => query.data?.items ?? [], [query.data?.items]);
   const canCreate =
     userQuery.data?.permissions.includes("orders:create") ?? false;
   const metrics = useMemo(

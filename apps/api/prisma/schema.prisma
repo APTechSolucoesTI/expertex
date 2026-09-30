@@ -123,7 +123,9 @@ model RefreshToken {
 
 model Customer {
   id                  String   @id @default(uuid()) @db.Uuid
-  code                String?  @unique @db.VarChar(40)
+  codeNumber          Int      @unique @default(autoincrement()) @map("code_number")
+  code                String   @unique @default(dbgenerated()) @db.VarChar(40)
+  legacyCode          String?  @map("legacy_code") @db.VarChar(40)
   name                String   @db.VarChar(160)
   tradeName           String?  @map("trade_name") @db.VarChar(160)
   notes               String?
@@ -141,26 +143,65 @@ model Customer {
   @@map("customers")
 }
 
+model ThirdParty {
+  id           String        @id @default(uuid()) @db.Uuid
+  codeNumber   Int           @unique @default(autoincrement()) @map("code_number")
+  code         String        @unique @default(dbgenerated()) @db.VarChar(20)
+  name         String        @db.VarChar(160)
+  legalName    String?       @map("legal_name") @db.VarChar(160)
+  document     String?       @db.VarChar(30)
+  contact      String?       @db.VarChar(160)
+  phone        String?       @db.VarChar(40)
+  email        String?       @db.VarChar(255)
+  notes        String?
+  active       Boolean       @default(true)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(3)
+  outsourcings Outsourcing[]
+
+  @@index([active, name])
+  @@map("third_parties")
+}
+
 model Product {
-  id                  String          @id @default(uuid()) @db.Uuid
-  sku                 String          @unique @db.VarChar(60)
-  description         String          @db.VarChar(240)
+  id                  String            @id @default(uuid()) @db.Uuid
+  sku                 String            @unique @db.VarChar(60)
+  description         String            @db.VarChar(240)
   category            ProductCategory
-  unit                String          @db.VarChar(20)
-  defaultLeadDays     Int?            @map("default_lead_days")
+  skuFamilyId         String?           @map("sku_family_id") @db.Uuid
+  skuSequence         Int?              @map("sku_sequence")
+  unit                String            @db.VarChar(20)
+  defaultLeadDays     Int?              @map("default_lead_days")
   notes               String?
-  active              Boolean         @default(true)
-  externalId          String?         @map("external_id") @db.VarChar(120)
-  source              String?         @db.VarChar(60)
-  integrationMetadata Json?           @map("integration_metadata")
-  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
-  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  active              Boolean           @default(true)
+  externalId          String?           @map("external_id") @db.VarChar(120)
+  source              String?           @db.VarChar(60)
+  integrationMetadata Json?             @map("integration_metadata")
+  createdAt           DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
   items               OrderItem[]
+  skuFamily           ProductSkuFamily? @relation(fields: [skuFamilyId], references: [id])
 
   @@unique([source, externalId])
   @@index([description])
   @@index([category, active])
+  @@index([skuFamilyId, skuSequence])
   @@map("products")
+}
+
+model ProductSkuFamily {
+  id           String          @id @default(uuid()) @db.Uuid
+  category     ProductCategory @unique
+  name         String          @db.VarChar(120)
+  prefix       String          @unique @db.VarChar(12)
+  nextSequence Int             @default(1) @map("next_sequence")
+  active       Boolean         @default(true)
+  createdAt    DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt    DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  products     Product[]
+
+  @@index([active, name])
+  @@map("product_sku_families")
 }
 
 model Material {
@@ -282,16 +323,19 @@ model BillingEntry {
 }
 
 model Outsourcing {
-  id             String    @id @default(uuid()) @db.Uuid
-  orderItemId    String    @unique @map("order_item_id") @db.Uuid
-  supplier       String?   @db.VarChar(160)
-  sentAt         DateTime? @map("sent_at") @db.Date
-  expectedReturn DateTime? @map("expected_return") @db.Date
-  returnedAt     DateTime? @map("returned_at") @db.Date
+  id             String      @id @default(uuid()) @db.Uuid
+  orderItemId    String      @unique @map("order_item_id") @db.Uuid
+  thirdPartyId   String?     @map("third_party_id") @db.Uuid
+  supplier       String?     @db.VarChar(160)
+  sentAt         DateTime?   @map("sent_at") @db.Date
+  expectedReturn DateTime?   @map("expected_return") @db.Date
+  returnedAt     DateTime?   @map("returned_at") @db.Date
   notes          String?
-  orderItem      OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  orderItem      OrderItem   @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  thirdParty     ThirdParty? @relation(fields: [thirdPartyId], references: [id], onDelete: Restrict)
 
   @@index([expectedReturn, returnedAt])
+  @@index([thirdPartyId])
   @@map("outsourcings")
 }
 

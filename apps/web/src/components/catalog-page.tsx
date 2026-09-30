@@ -71,6 +71,14 @@ type CatalogItem = {
   defaultLeadDays?: number;
   notes?: string;
   active: boolean;
+  skuFamily?: { id: string; name: string; prefix: string };
+};
+type SkuFamilyOption = {
+  id: string;
+  category: CatalogForm["category"];
+  name: string;
+  prefix: string;
+  active: boolean;
 };
 type CatalogForm = {
   name: string;
@@ -128,6 +136,11 @@ export function CatalogPage({ resource }: { resource: keyof typeof configs }) {
         `${config.endpoint}?page=${page}&pageSize=${pageSize}&search=${encodeURIComponent(search)}`,
       ),
   });
+  const skuFamilies = useQuery({
+    queryKey: ["product-sku-families"],
+    queryFn: () => api<SkuFamilyOption[]>("/product-sku-families"),
+    enabled: resource === "products",
+  });
   useEffect(() => setPage(1), [search, pageSize]);
   const save = useMutation({
     mutationFn: (values: CatalogForm) =>
@@ -161,7 +174,7 @@ export function CatalogPage({ resource }: { resource: keyof typeof configs }) {
           <div>
             <p className="font-semibold">
               {resource === "customers"
-                ? row.original.name
+                ? `${row.original.code} · ${row.original.name}`
                 : (row.original.code ?? row.original.sku)}
             </p>
             {resource === "customers" && row.original.tradeName && (
@@ -191,7 +204,8 @@ export function CatalogPage({ resource }: { resource: keyof typeof configs }) {
               header: resource === "products" ? "Categoria" : "Tipo",
               cell: ({ row }: { row: { original: CatalogItem } }) => (
                 <span>
-                  {labels[row.original.category ?? row.original.type ?? ""] ??
+                  {row.original.skuFamily?.name ??
+                    labels[row.original.category ?? row.original.type ?? ""] ??
                     row.original.category ??
                     row.original.type}
                 </span>
@@ -317,6 +331,7 @@ export function CatalogPage({ resource }: { resource: keyof typeof configs }) {
         open={dialog}
         onOpenChange={setDialog}
         saving={save.isPending}
+        skuFamilies={skuFamilies.data ?? []}
         onSave={(values) => save.mutate(values)}
       />
     </>
@@ -338,6 +353,7 @@ function CatalogDialog({
   open,
   onOpenChange,
   saving,
+  skuFamilies,
   onSave,
 }: {
   resource: keyof typeof configs;
@@ -345,6 +361,7 @@ function CatalogDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   saving: boolean;
+  skuFamilies: SkuFamilyOption[];
   onSave: (values: CatalogForm) => void;
 }) {
   const config = configs[resource];
@@ -407,8 +424,12 @@ function CatalogDialog({
                 <Field label="Nome fantasia">
                   <Input {...form.register("tradeName")} />
                 </Field>
-                <Field label="Código">
-                  <Input {...form.register("code")} />
+                <Field label="Código do cliente">
+                  <Input
+                    value={item?.code ?? "Gerado ao salvar (C0001, C0002…)"}
+                    disabled
+                    className="font-mono"
+                  />
                 </Field>
               </div>
             </>
@@ -422,9 +443,14 @@ function CatalogDialog({
                       ?.message
                   }
                 >
-                  <Input
-                    {...form.register(resource === "products" ? "sku" : "code")}
-                  />
+                  {resource === "products" ? (
+                    <Input
+                      value={item?.sku ?? "Gerado automaticamente ao salvar"}
+                      disabled
+                    />
+                  ) : (
+                    <Input {...form.register("code")} />
+                  )}
                 </Field>
                 <Field label="Unidade">
                   <Input {...form.register("unit")} />
@@ -441,6 +467,7 @@ function CatalogDialog({
                   <Field label="Categoria">
                     <Select
                       value={form.watch("category")}
+                      disabled={!!item}
                       onValueChange={(value) =>
                         form.setValue(
                           "category",
@@ -452,11 +479,25 @@ function CatalogDialog({
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
-                        <SelectItem value="CURTAIN">Cortina</SelectItem>
-                        <SelectItem value="BLIND">Persiana</SelectItem>
-                        <SelectItem value="HARDWARE">Ferragem</SelectItem>
+                        {skuFamilies
+                          .filter(
+                            (family) =>
+                              family.active ||
+                              family.category === item?.category,
+                          )
+                          .map((family) => (
+                            <SelectItem key={family.id} value={family.category}>
+                              {family.name} ({family.prefix})
+                            </SelectItem>
+                          ))}
                       </SelectContent>
                     </Select>
+                    {item && (
+                      <p className="mt-1 text-[11px] text-muted-foreground">
+                        Categoria e SKU são estruturais. Altere o prefixo em
+                        Configurações e ressincronize a família.
+                      </p>
+                    )}
                   </Field>
                   <Field label="Prazo padrão (dias úteis)">
                     <Input

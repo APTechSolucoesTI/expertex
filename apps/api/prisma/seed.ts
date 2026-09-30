@@ -19,6 +19,7 @@ const roleRules: Record<string, string[]> = {
     'orders:edit',
     'orders:change_production',
     'orders:bill',
+    'orders:export',
     'customers:view',
     'products:view',
     'materials:view',
@@ -28,6 +29,7 @@ const roleRules: Record<string, string[]> = {
   Produção: [
     'orders:view',
     'orders:create',
+    'orders:export',
     'customers:view',
     'products:view',
     'materials:view',
@@ -38,6 +40,7 @@ const roleRules: Record<string, string[]> = {
     'orders:view',
     'orders:edit',
     'orders:bill',
+    'orders:export',
     'customers:view',
     'products:view',
     'reports:view',
@@ -47,6 +50,7 @@ const roleRules: Record<string, string[]> = {
     'dashboard:view',
     'pcp:view',
     'orders:view',
+    'orders:export',
     'customers:view',
     'products:view',
     'materials:view',
@@ -59,6 +63,7 @@ const roleRules: Record<string, string[]> = {
     'orders:view',
     'orders:create',
     'orders:edit',
+    'orders:export',
     'customers:view',
     'customers:create',
     'customers:edit',
@@ -142,13 +147,40 @@ async function main() {
           update: {},
           create: {
             name,
-            code: `CLI-${String(index + 1).padStart(3, '0')}`,
             source: 'seed',
             externalId: `customer-${index + 1}`,
           },
         }),
     ),
   );
+  const skuFamilies = new Map<ProductCategory, string>();
+  for (const family of [
+    {
+      id: '10000000-0000-4000-8000-000000000001',
+      category: ProductCategory.CURTAIN,
+      name: 'Cortinas',
+      prefix: 'COR',
+    },
+    {
+      id: '10000000-0000-4000-8000-000000000002',
+      category: ProductCategory.BLIND,
+      name: 'Persianas',
+      prefix: 'PER',
+    },
+    {
+      id: '10000000-0000-4000-8000-000000000003',
+      category: ProductCategory.HARDWARE,
+      name: 'Ferragens',
+      prefix: 'FER',
+    },
+  ]) {
+    const saved = await prisma.productSkuFamily.upsert({
+      where: { category: family.category },
+      update: { name: family.name },
+      create: family,
+    });
+    skuFamilies.set(family.category, saved.id);
+  }
   const products = await Promise.all(
     [
       {
@@ -172,11 +204,27 @@ async function main() {
     ].map((item, index) =>
       prisma.product.upsert({
         where: { sku: item.sku },
-        update: {},
-        create: { ...item, source: 'seed', externalId: `product-${index + 1}` },
+        update: { skuFamilyId: skuFamilies.get(item.category) },
+        create: {
+          ...item,
+          skuFamilyId: skuFamilies.get(item.category),
+          skuSequence: 1,
+          source: 'seed',
+          externalId: `product-${index + 1}`,
+        },
       }),
     ),
   );
+  for (const familyId of skuFamilies.values()) {
+    const aggregate = await prisma.product.aggregate({
+      where: { skuFamilyId: familyId },
+      _max: { skuSequence: true },
+    });
+    await prisma.productSkuFamily.update({
+      where: { id: familyId },
+      data: { nextSequence: (aggregate._max.skuSequence ?? 0) + 1 },
+    });
+  }
   await Promise.all(
     [
       {

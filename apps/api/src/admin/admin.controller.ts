@@ -11,6 +11,8 @@ import {
 import { z } from 'zod';
 import { productCategories } from '@expertex/shared';
 import { RequirePermissions } from '../auth/permissions.decorator';
+import { CurrentUser } from '../auth/current-user.decorator';
+import type { AuthUser } from '../auth/auth.types';
 import { ZodPipe } from '../common/zod.pipe';
 import { AdminService } from './admin.service';
 
@@ -31,6 +33,18 @@ const capacitySchema = z.object({
   date: z.string(),
   capacity: z.coerce.number().positive(),
   unit: z.string().min(1),
+});
+const skuFamilySchema = z.object({
+  name: z.string().trim().min(2).max(120),
+  active: z.boolean(),
+});
+const skuResyncSchema = z.object({
+  prefix: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .regex(/^[A-Z0-9]{2,12}$/, 'Use de 2 a 12 letras ou números.'),
+  confirmation: z.literal('RESSINCRONIZAR'),
 });
 @Controller()
 export class AdminController {
@@ -87,6 +101,31 @@ export class AdminController {
     @Body() body: { value: unknown },
   ) {
     return this.service.saveSetting(key, body.value);
+  }
+  @Get('product-sku-families')
+  @RequirePermissions('products:view')
+  productSkuFamilies() {
+    return this.service.productSkuFamilies();
+  }
+  @Patch('product-sku-families/:id')
+  @RequirePermissions('settings:edit')
+  updateProductSkuFamily(
+    @Param('id') id: string,
+    @Body(new ZodPipe(skuFamilySchema.partial()))
+    body: Partial<z.infer<typeof skuFamilySchema>>,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.updateProductSkuFamily(id, body, user.id);
+  }
+  @Post('product-sku-families/:id/resync')
+  @RequirePermissions('settings:edit')
+  resyncProductSkuFamily(
+    @Param('id') id: string,
+    @Body(new ZodPipe(skuResyncSchema))
+    body: z.infer<typeof skuResyncSchema>,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.resyncProductSkuFamily(id, body.prefix, user.id);
   }
   @Get('capacities') @RequirePermissions('pcp:view') capacities() {
     return this.service.capacities();

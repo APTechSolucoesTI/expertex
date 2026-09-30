@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
+import { productCategoryLabels, statusLabels } from "@expertex/shared";
 import {
   endOfMonth,
   format,
@@ -50,6 +51,7 @@ import {
 } from "recharts";
 import { toast } from "sonner";
 import { api, formatCurrency, formatNumber } from "@/lib/api";
+import { createExpertexPdf } from "@/lib/pdf-report";
 import type { DashboardData, DashboardFilterOptions } from "@/lib/types";
 import { DataState, LoadingState } from "@/components/data-state";
 import {
@@ -73,32 +75,14 @@ import {
 } from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
-const statusLabel: Record<string, string> = {
-  WAITING: "Aguardando",
-  RELEASED: "Liberado",
-  IN_PRODUCTION: "Em produção",
-  OUTSOURCED: "Terceirizado",
-  COMPLETED: "Concluído",
-  CANCELED: "Cancelado",
-};
-const categoryLabel: Record<string, string> = {
-  CURTAIN: "Cortinas",
-  BLIND: "Persianas",
-  HARDWARE: "Ferragens",
-};
-const categoryOptions: ComboboxOption[] = [
-  { value: "CURTAIN", label: "Cortinas" },
-  { value: "BLIND", label: "Persianas" },
-  { value: "HARDWARE", label: "Ferragens" },
-];
-const statusOptions: ComboboxOption[] = [
-  { value: "WAITING", label: "Aguardando" },
-  { value: "RELEASED", label: "Liberado" },
-  { value: "IN_PRODUCTION", label: "Em produção" },
-  { value: "OUTSOURCED", label: "Terceirizado" },
-  { value: "COMPLETED", label: "Concluído" },
-  { value: "CANCELED", label: "Cancelado" },
-];
+const statusLabel: Record<string, string> = statusLabels;
+const categoryLabel: Record<string, string> = productCategoryLabels;
+const categoryOptions: ComboboxOption[] = Object.entries(
+  productCategoryLabels,
+).map(([value, label]) => ({ value, label }));
+const statusOptions: ComboboxOption[] = Object.entries(statusLabels).map(
+  ([value, label]) => ({ value, label }),
+);
 const originOptions: ComboboxOption[] = [
   { value: "false", label: "Produção própria" },
   { value: "true", label: "Produção terceirizada" },
@@ -253,51 +237,73 @@ export default function DashboardPage() {
           `dashboard-expertex-${format(new Date(), "yyyy-MM-dd")}.xlsx`,
         );
       } else {
-        const { jsPDF } = await import("jspdf");
-        const doc = new jsPDF({ orientation: "landscape" });
-        doc.setTextColor(13, 43, 94);
-        doc.setFontSize(20);
-        doc.text("Expertex — Painel executivo de PCP", 14, 18);
-        doc.setTextColor(80);
-        doc.setFontSize(9);
-        doc.text(
-          `Período: ${format(from, "dd/MM/yyyy")} a ${format(to, "dd/MM/yyyy")} · Gerado em ${format(new Date(), "dd/MM/yyyy HH:mm")}`,
-          14,
-          25,
+        const report = await createExpertexPdf({
+          title: "Painel executivo de PCP",
+          subtitle: `Período de ${format(from, "dd/MM/yyyy")} a ${format(to, "dd/MM/yyyy")}`,
+          reference: "DASHBOARD",
+          orientation: "landscape",
+        });
+        report.section("Resumo executivo");
+        report.infoGrid(
+          [
+            { label: "Ordens", value: formatNumber(query.data.cards.orders) },
+            {
+              label: "Previsto",
+              value: formatNumber(query.data.cards.quantity, 1),
+            },
+            {
+              label: "Entregue",
+              value: formatNumber(query.data.cards.deliveredQuantity, 1),
+            },
+            {
+              label: "Faturado",
+              value: formatNumber(query.data.cards.billedQuantity, 1),
+            },
+            {
+              label: "Atrasados",
+              value: formatNumber(query.data.cards.overdue),
+            },
+            {
+              label: "No prazo",
+              value: `${formatNumber(query.data.cards.onTimeRate, 1)}%`,
+            },
+            {
+              label: "Valor em risco",
+              value: formatCurrency(query.data.cards.atRiskValue),
+            },
+            {
+              label: "Ticket médio",
+              value: formatCurrency(query.data.cards.averageTicket),
+            },
+          ],
+          4,
         );
-        const metrics = [
-          ["Ordens", formatNumber(query.data.cards.orders)],
-          ["Previsto", formatNumber(query.data.cards.quantity, 1)],
-          ["Entregue", formatNumber(query.data.cards.deliveredQuantity, 1)],
-          ["Faturado", formatNumber(query.data.cards.billedQuantity, 1)],
-          ["Atrasados", formatNumber(query.data.cards.overdue)],
-          ["No prazo", `${formatNumber(query.data.cards.onTimeRate, 1)}%`],
-          ["Valor em risco", formatCurrency(query.data.cards.atRiskValue)],
-        ];
-        metrics.forEach(([label, value], index) => {
-          const x = 14 + index * 39;
-          doc.setFillColor(241, 246, 249);
-          doc.roundedRect(x, 33, 35, 18, 2, 2, "F");
-          doc.setTextColor(102, 112, 133);
-          doc.setFontSize(7);
-          doc.text(label, x + 3, 39);
-          doc.setTextColor(17, 24, 39);
-          doc.setFontSize(10);
-          doc.text(value, x + 3, 47);
-        });
-        doc.setFontSize(11);
-        doc.text("Evolução mensal", 14, 63);
-        doc.setFontSize(8);
-        query.data.monthly.slice(-12).forEach((row, index) => {
-          const y = 72 + index * 8;
-          doc.text(monthLabel(row.month), 14, y);
-          doc.text(`Previsto ${formatNumber(row.scheduled, 1)}`, 40, y);
-          doc.text(`Entregue ${formatNumber(row.delivered, 1)}`, 82, y);
-          doc.text(`Faturado ${formatNumber(row.billed, 1)}`, 126, y);
-          doc.text(`Atrasado ${formatNumber(row.overdue, 1)}`, 168, y);
-          doc.text(`Taxa ${formatNumber(row.lateRate, 1)}%`, 212, y);
-        });
-        doc.save(`dashboard-expertex-${format(new Date(), "yyyy-MM-dd")}.pdf`);
+        report.section("Evolução mensal");
+        report.table(
+          [
+            { label: "Mês", width: 28 },
+            { label: "Ordens", width: 20, align: "right" },
+            { label: "Previsto", width: 24, align: "right" },
+            { label: "Entregue", width: 24, align: "right" },
+            { label: "Faturado", width: 24, align: "right" },
+            { label: "Atrasado", width: 24, align: "right" },
+            { label: "Taxa", width: 22, align: "right" },
+          ],
+          query.data.monthly
+            .slice(-18)
+            .map((row) => [
+              monthLabel(row.month),
+              formatNumber(row.orders),
+              formatNumber(row.scheduled, 1),
+              formatNumber(row.delivered, 1),
+              formatNumber(row.billed, 1),
+              formatNumber(row.overdue, 1),
+              `${formatNumber(row.lateRate, 1)}%`,
+            ]),
+        );
+        report.save(
+          `dashboard-expertex-${format(new Date(), "yyyy-MM-dd")}.pdf`,
+        );
       }
       toast.success(`Dashboard exportado em ${type.toUpperCase()}.`);
     } catch (error) {

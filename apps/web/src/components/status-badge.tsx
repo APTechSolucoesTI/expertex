@@ -7,6 +7,7 @@ import {
   Truck,
   XCircle,
 } from "lucide-react";
+import { getDomainLabel } from "@expertex/shared";
 import { cn } from "@/lib/utils";
 const map: Record<
   string,
@@ -111,7 +112,7 @@ export function StatusBadge({
       )}
     >
       <Icon className="size-3" />
-      {label ?? item.label}
+      {label ?? getDomainLabel(status, item.label)}
     </span>
   );
 }

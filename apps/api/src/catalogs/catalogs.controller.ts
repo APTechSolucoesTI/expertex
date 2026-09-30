@@ -13,10 +13,14 @@ import {
   listQuerySchema,
   materialSchema,
   productSchema,
+  thirdPartySchema,
   type ListQuery,
 } from '@expertex/shared';
+import { z } from 'zod';
 import { ProductCategory, MaterialType } from '@prisma/client';
 import { RequirePermissions } from '../auth/permissions.decorator';
+import { CurrentUser } from '../auth/current-user.decorator';
+import type { AuthUser } from '../auth/auth.types';
 import { ZodPipe } from '../common/zod.pipe';
 import { CatalogsService } from './catalogs.service';
 
@@ -38,7 +42,6 @@ export class CatalogsController {
     body: {
       name: string;
       tradeName?: string;
-      code?: string;
       notes?: string;
       active: boolean;
     },
@@ -51,7 +54,6 @@ export class CatalogsController {
     body: Partial<{
       name: string;
       tradeName: string;
-      code: string;
       notes: string;
       active: boolean;
     }>,
@@ -62,6 +64,35 @@ export class CatalogsController {
   @RequirePermissions('customers:archive')
   archiveCustomer(@Param('id') id: string) {
     return this.service.archiveCustomer(id);
+  }
+
+  @Get('third-parties/options')
+  @RequirePermissions('orders:view')
+  thirdPartyOptions(@Query('search') search?: string) {
+    return this.service.thirdPartyOptions(search?.trim().slice(0, 80));
+  }
+  @Get('third-parties')
+  @RequirePermissions('settings:view')
+  thirdParties(@Query(new ZodPipe(listQuerySchema)) query: ListQuery) {
+    return this.service.thirdParties(query);
+  }
+  @Post('third-parties')
+  @RequirePermissions('settings:edit')
+  createThirdParty(
+    @Body(new ZodPipe(thirdPartySchema)) body: z.infer<typeof thirdPartySchema>,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.createThirdParty(body, user.id);
+  }
+  @Patch('third-parties/:id')
+  @RequirePermissions('settings:edit')
+  updateThirdParty(
+    @Param('id') id: string,
+    @Body(new ZodPipe(thirdPartySchema.partial()))
+    body: Partial<z.infer<typeof thirdPartySchema>>,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.updateThirdParty(id, body, user.id);
   }
 
   @Get('products') @RequirePermissions('products:view') products(
@@ -77,7 +108,6 @@ export class CatalogsController {
   @Post('products') @RequirePermissions('products:create') createProduct(
     @Body(new ZodPipe(productSchema))
     body: {
-      sku: string;
       description: string;
       category: ProductCategory;
       unit: string;
@@ -92,7 +122,6 @@ export class CatalogsController {
     @Param('id') id: string,
     @Body(new ZodPipe(productSchema.partial()))
     body: Partial<{
-      sku: string;
       description: string;
       category: ProductCategory;
       unit: string;

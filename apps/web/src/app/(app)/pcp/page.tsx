@@ -39,6 +39,7 @@ import {
 } from "@/components/multi-combobox";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
+import { ThirdPartyPicker } from "@/components/third-party-picker";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -75,6 +76,10 @@ export default function PcpPage() {
   const [to, setTo] = useState("");
   const [statuses, setStatuses] = useState<string[]>([]);
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
+  const [outsourceTarget, setOutsourceTarget] = useState<OrderItem | null>(
+    null,
+  );
+  const [thirdPartyId, setThirdPartyId] = useState("");
   const [calendarMonth, setCalendarMonth] = useState(() =>
     startOfMonth(new Date()),
   );
@@ -117,13 +122,27 @@ export default function PcpPage() {
     enabled: tab === "calendar",
   });
   const statusMutation = useMutation({
-    mutationFn: ({ itemId, status }: { itemId: string; status: string }) =>
+    mutationFn: ({
+      itemId,
+      status,
+      thirdPartyId,
+    }: {
+      itemId: string;
+      status: string;
+      thirdPartyId?: string;
+    }) =>
       api(`/orders/items/${itemId}/status`, {
         method: "PATCH",
-        body: JSON.stringify({ status, note: "Movimentação pelo Kanban" }),
+        body: JSON.stringify({
+          status,
+          note: "Movimentação pelo Kanban",
+          thirdPartyId,
+        }),
       }),
     onSuccess: () => {
       toast.success("Etapa atualizada.");
+      setOutsourceTarget(null);
+      setThirdPartyId("");
       qc.invalidateQueries({ queryKey: ["pcp"] });
       qc.invalidateQueries({ queryKey: ["pcp-calendar"] });
       qc.invalidateQueries({ queryKey: ["orders"] });
@@ -142,7 +161,7 @@ export default function PcpPage() {
     },
     onError: (error) => toast.error(error.message),
   });
-  const orders = query.data?.items ?? [];
+  const orders = useMemo(() => query.data?.items ?? [], [query.data?.items]);
   const canViewFinancial =
     userQuery.data?.permissions.includes("orders:bill") ?? false;
   const hasPcpAccess =
@@ -273,9 +292,19 @@ export default function PcpPage() {
               pending={statusMutation.isPending}
               canMove={canMove}
               canCancel={canCancel}
-              onMove={(itemId, status) =>
-                statusMutation.mutate({ itemId, status })
-              }
+              onMove={(itemId, status) => {
+                if (status === "OUTSOURCED") {
+                  const item = orders
+                    .flatMap((order) => order.items)
+                    .find((candidate) => candidate.id === itemId);
+                  if (item) {
+                    setOutsourceTarget(item);
+                    setThirdPartyId(item.outsourcing?.thirdPartyId ?? "");
+                  }
+                  return;
+                }
+                statusMutation.mutate({ itemId, status });
+              }}
               onCancel={cancelOrder}
             />
           </TabsContent>
@@ -299,6 +328,46 @@ export default function PcpPage() {
           </TabsContent>
         </Tabs>
       )}
+      <Dialog
+        open={!!outsourceTarget}
+        onOpenChange={(open) => !open && setOutsourceTarget(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Definir terceiro responsável</DialogTitle>
+            <DialogDescription>
+              Selecione a empresa que executará{" "}
+              {outsourceTarget?.product.description} antes de mover a etapa.
+            </DialogDescription>
+          </DialogHeader>
+          <ThirdPartyPicker
+            value={thirdPartyId}
+            onChange={setThirdPartyId}
+            initial={outsourceTarget?.outsourcing?.thirdParty ?? null}
+          />
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOutsourceTarget(null)}>
+              Cancelar
+            </Button>
+            <Button
+              disabled={!thirdPartyId || statusMutation.isPending}
+              onClick={() =>
+                outsourceTarget &&
+                statusMutation.mutate({
+                  itemId: outsourceTarget.id,
+                  status: "OUTSOURCED",
+                  thirdPartyId,
+                })
+              }
+            >
+              {statusMutation.isPending && (
+                <Loader2 className="size-4 animate-spin" />
+              )}
+              Confirmar terceirização
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
       <Dialog
         open={!!cancelTarget}
         onOpenChange={(open) => !open && setCancelTarget(null)}

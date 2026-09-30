@@ -11,6 +11,7 @@ import {
 import { useState } from "react";
 import { toast } from "sonner";
 import { api, formatCurrency, formatNumber } from "@/lib/api";
+import { createExpertexPdf } from "@/lib/pdf-report";
 import type { DashboardData } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { DataState, LoadingState } from "@/components/data-state";
@@ -67,22 +68,72 @@ export default function ReportsPage() {
         );
         XLSX.writeFile(wb, `expertex-${from}-${to}.xlsx`);
       } else {
-        const { jsPDF } = await import("jspdf");
-        const doc = new jsPDF();
-        doc.setFontSize(18);
-        doc.text("Expertex — Relatório de produção", 14, 18);
-        doc.setFontSize(10);
-        doc.text(
-          `Período: ${from.split("-").reverse().join("/")} a ${to.split("-").reverse().join("/")}`,
-          14,
-          27,
-        );
-        let y = 40;
-        Object.entries(query.data.cards).forEach(([key, value]) => {
-          doc.text(`${key}: ${value}`, 14, y);
-          y += 7;
+        const report = await createExpertexPdf({
+          title: "Relatório de produção",
+          subtitle: `Período de ${from.split("-").reverse().join("/")} a ${to.split("-").reverse().join("/")}`,
+          reference: "PCP",
         });
-        doc.save(`expertex-${from}-${to}.pdf`);
+        report.section("Resumo do período");
+        report.infoGrid([
+          { label: "Ordens", value: formatNumber(query.data.cards.orders) },
+          {
+            label: "Quantidade prevista",
+            value: formatNumber(query.data.cards.quantity, 1),
+          },
+          {
+            label: "Quantidade entregue",
+            value: formatNumber(query.data.cards.deliveredQuantity, 1),
+          },
+          {
+            label: "Itens atrasados",
+            value: formatNumber(query.data.cards.overdue),
+          },
+          {
+            label: "Taxa no prazo",
+            value: `${formatNumber(query.data.cards.onTimeRate, 1)}%`,
+          },
+          {
+            label: "Valor produzido",
+            value: formatCurrency(query.data.cards.productionValue),
+          },
+        ]);
+        report.section("Produtos com maior volume");
+        report.table(
+          [
+            { label: "Produto", width: 70 },
+            { label: "Quantidade", width: 28, align: "right" },
+            { label: "Itens atrasados", width: 28, align: "right" },
+            { label: "Valor", width: 34, align: "right" },
+          ],
+          query.data.topProducts
+            .slice(0, 20)
+            .map((row) => [
+              row.label,
+              formatNumber(row.quantity, 1),
+              formatNumber(row.delayedItems),
+              formatCurrency(row.value),
+            ]),
+        );
+        report.section("Clientes com maior volume");
+        report.table(
+          [
+            { label: "Cliente", width: 70 },
+            { label: "Ordens", width: 24, align: "right" },
+            { label: "Quantidade", width: 28, align: "right" },
+            { label: "Atrasos", width: 24, align: "right" },
+            { label: "Valor", width: 34, align: "right" },
+          ],
+          query.data.topCustomers
+            .slice(0, 20)
+            .map((row) => [
+              row.label,
+              formatNumber(row.orders),
+              formatNumber(row.quantity, 1),
+              formatNumber(row.delayedItems),
+              formatCurrency(row.value),
+            ]),
+        );
+        report.save(`expertex-${from}-${to}.pdf`);
       }
       toast.success(`Relatório ${type.toUpperCase()} gerado.`);
     } catch (error) {

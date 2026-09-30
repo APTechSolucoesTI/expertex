@@ -38,6 +38,16 @@ export type OrderItem = {
     billedAt: string;
     note?: string;
   }>;
+  outsourcing?: {
+    id: string;
+    thirdPartyId?: string | null;
+    thirdParty?: { id: string; code: string; name: string } | null;
+    supplier?: string | null;
+    sentAt?: string | null;
+    expectedReturn?: string | null;
+    returnedAt?: string | null;
+    notes?: string | null;
+  } | null;
 };
 export type Order = {
   id: string;
@@ -45,12 +55,15 @@ export type Order = {
   releaseDate: string;
   dueDate: string;
   notes?: string;
+  source?: string | null;
+  createdAt?: string;
+  updatedAt?: string;
   operationalStatus: string;
   financialAccess: boolean;
   totalValue: number | null;
   totalQuantity: number;
   billedQuantity: number | null;
-  customer: { id: string; name: string };
+  customer: { id: string; code: string; name: string };
   items: OrderItem[];
 };
 export type ListResult<T> = {

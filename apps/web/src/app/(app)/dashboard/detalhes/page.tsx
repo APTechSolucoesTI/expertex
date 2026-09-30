@@ -2,6 +2,12 @@
 
 import { useQuery } from "@tanstack/react-query";
 import type { ColumnDef } from "@tanstack/react-table";
+import {
+  getDomainLabel,
+  getProductionOriginLabel,
+  productCategoryLabels,
+  statusLabels,
+} from "@expertex/shared";
 import { format } from "date-fns";
 import {
   AlertTriangle,
@@ -34,6 +40,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api, formatCurrency, formatDate, formatNumber } from "@/lib/api";
+import { createExpertexPdf } from "@/lib/pdf-report";
 import type {
   DashboardDrilldownData,
   DashboardDrilldownRow,
@@ -86,24 +93,12 @@ const metricInfo: Record<string, { title: string; description: string }> = {
   },
 };
 
-const categoryLabel: Record<string, string> = {
-  CURTAIN: "Cortina",
-  BLIND: "Persiana",
-  HARDWARE: "Ferragem",
-};
-const categoryOptions: ComboboxOption[] = [
-  { value: "CURTAIN", label: "Cortinas" },
-  { value: "BLIND", label: "Persianas" },
-  { value: "HARDWARE", label: "Ferragens" },
-];
-const statusOptions: ComboboxOption[] = [
-  { value: "WAITING", label: "Aguardando" },
-  { value: "RELEASED", label: "Liberado" },
-  { value: "IN_PRODUCTION", label: "Em produção" },
-  { value: "OUTSOURCED", label: "Terceirizado" },
-  { value: "COMPLETED", label: "Concluído" },
-  { value: "CANCELED", label: "Cancelado" },
-];
+const categoryOptions: ComboboxOption[] = Object.entries(
+  productCategoryLabels,
+).map(([value, label]) => ({ value, label }));
+const statusOptions: ComboboxOption[] = Object.entries(statusLabels).map(
+  ([value, label]) => ({ value, label }),
+);
 const originOptions: ComboboxOption[] = [
   { value: "false", label: "Produção própria" },
   { value: "true", label: "Produção terceirizada" },
@@ -134,16 +129,16 @@ function rowToExport(row: DashboardDrilldownRow) {
     row.orderNumber,
     row.customer,
     row.product,
-    categoryLabel[row.category] ?? row.category,
+    getDomainLabel(row.category),
     row.quantity,
     row.billedQuantity,
     row.pendingQuantity,
     formatDate(row.releaseDate),
     formatDate(row.dueDate),
-    row.status,
-    row.deadlineStatus,
+    getDomainLabel(row.status),
+    getDomainLabel(row.deadlineStatus),
     row.delayDays,
-    row.outsourced ? "Sim" : "Não",
+    getProductionOriginLabel(row.outsourced),
     row.unitValue,
     row.totalValue,
   ];
@@ -206,7 +201,7 @@ function DashboardDetailsContent() {
       (filterOptionsQuery.data?.products ?? []).map((product) => ({
         value: product.id,
         label: product.description,
-        description: `${product.sku} · ${categoryLabel[product.category] ?? product.category}`,
+        description: `${product.sku} · ${getDomainLabel(product.category)}`,
       })),
     [filterOptionsQuery.data],
   );
@@ -295,8 +290,7 @@ function DashboardDetailsContent() {
       {
         accessorKey: "category",
         header: "Categoria",
-        cell: ({ getValue }) =>
-          categoryLabel[String(getValue())] ?? String(getValue()),
+        cell: ({ getValue }) => getDomainLabel(String(getValue())),
       },
       {
         accessorKey: "quantity",
@@ -425,84 +419,56 @@ function DashboardDetailsContent() {
         XLSX.utils.book_append_sheet(workbook, worksheet, "Análise PCP");
         XLSX.writeFile(workbook, `${filename}.xlsx`);
       } else {
-        const { jsPDF } = await import("jspdf");
-        const doc = new jsPDF({
+        const report = await createExpertexPdf({
+          title: info.title,
+          subtitle: `${result.total} registros · ${from || "início"} a ${to || "hoje"}`,
+          reference: "ANALÍTICO",
           orientation: "landscape",
-          unit: "mm",
-          format: "a4",
         });
-        const pageWidth = doc.internal.pageSize.getWidth();
-        const drawHeader = () => {
-          doc.setFillColor(13, 43, 94);
-          doc.rect(0, 0, pageWidth, 22, "F");
-          doc.setTextColor(255, 255, 255);
-          doc.setFontSize(15);
-          doc.text(`Expertex — ${info.title}`, 10, 10);
-          doc.setFontSize(7);
-          doc.text(
-            `${result.total} registros · ${from || "início"} a ${to || "hoje"}`,
-            10,
-            16,
-          );
-          doc.setTextColor(17, 24, 39);
-        };
-        drawHeader();
-        const headers = [
-          "OS",
-          "Cliente",
-          "Produto",
-          "Qtd.",
-          "Fat.",
-          "Prazo",
-          "Status",
-          "Atraso",
-          "Valor",
-        ];
-        const widths = [15, 38, 70, 14, 14, 22, 28, 17, 28];
-        let y = 30;
-        const drawTableHeader = () => {
-          doc.setFillColor(233, 246, 249);
-          doc.rect(10, y - 4, 246, 7, "F");
-          doc.setFontSize(6.5);
-          doc.setFont("helvetica", "bold");
-          let x = 11;
-          headers.forEach((header, index) => {
-            doc.text(header, x, y);
-            x += widths[index];
-          });
-          doc.setFont("helvetica", "normal");
-          y += 6;
-        };
-        drawTableHeader();
-        result.items.forEach((row) => {
-          if (y > 193) {
-            doc.addPage();
-            drawHeader();
-            y = 30;
-            drawTableHeader();
-          }
-          const values = [
+        report.section("Resumo da análise");
+        report.infoGrid([
+          { label: "Registros", value: formatNumber(result.total) },
+          {
+            label: "Quantidade",
+            value: formatNumber(result.summary.quantity, 1),
+          },
+          {
+            label: "Quantidade faturada",
+            value: formatNumber(result.summary.billedQuantity, 1),
+          },
+          { label: "Valor", value: formatCurrency(result.summary.value) },
+          {
+            label: "Valor em risco",
+            value: formatCurrency(result.summary.atRiskValue),
+          },
+          { label: "Vencidos", value: formatNumber(result.summary.overdue) },
+        ]);
+        report.section("Registros analíticos");
+        report.table(
+          [
+            { label: "OS", width: 17 },
+            { label: "Cliente", width: 42 },
+            { label: "Produto", width: 62 },
+            { label: "Qtd.", width: 17, align: "right" },
+            { label: "Fat.", width: 17, align: "right" },
+            { label: "Prazo", width: 24 },
+            { label: "Status", width: 31 },
+            { label: "Atraso", width: 19, align: "right" },
+            { label: "Valor", width: 28, align: "right" },
+          ],
+          result.items.map((row) => [
             row.orderNumber,
-            row.customer.slice(0, 22),
-            row.product.slice(0, 40),
+            row.customer,
+            row.product,
             formatNumber(row.quantity, 1),
             formatNumber(row.billedQuantity, 1),
             formatDate(row.dueDate),
-            row.status,
+            getDomainLabel(row.status),
             row.delayDays ? `${row.delayDays} dias` : "—",
             formatCurrency(row.totalValue),
-          ];
-          doc.setFontSize(6.2);
-          let x = 11;
-          values.forEach((value, index) => {
-            doc.text(String(value), x, y, { maxWidth: widths[index] - 2 });
-            x += widths[index];
-          });
-          doc.setDrawColor(228, 231, 236);
-          doc.line(10, y + 2, 256, y + 2);
-          y += 6;
-        });
-        doc.save(`${filename}.pdf`);
+          ]),
+        );
+        report.save(`${filename}.pdf`);
       }
       toast.success(
         `${result.total} registros exportados em ${type.toUpperCase()}.`,
