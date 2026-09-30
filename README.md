@@ -14,10 +14,13 @@ Sistema web full-stack para controlar pedidos, produção, prazos, materiais, fa
 
 1. Copie `.env.example` para `.env`.
 2. Defina `JWT_SECRET`, `JWT_REFRESH_SECRET` e `ADMIN_PASSWORD` com valores fortes.
-3. Em desenvolvimento local, execute `docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build`.
-4. Acesse `http://localhost:3000`; a API responde em `http://localhost:3001/api/v1`.
+3. Garanta que o PostgreSQL esteja acessível e que a rede externa `dokploy-network` exista.
+4. Em desenvolvimento local, execute `docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build`.
+5. Acesse `http://localhost:3000`; a API responde em `http://localhost:3001/api/v1`.
 
-O container da API aplica migrations e executa o seed idempotente antes de iniciar. O banco usa volume persistente `expertex-postgres-data`. O arquivo principal não publica portas no host, evitando conflitos no Dokploy; `docker-compose.local.yml` habilita as portas somente para desenvolvimento.
+O container da API aplica migrations e executa o seed idempotente antes de iniciar. Em produção, o Expertex usa o database independente `expertex` dentro do PostgreSQL principal `supabase-db`, acessado pela rede Docker em `supabase-db:5432`. O compose não cria nem gerencia o PostgreSQL principal e não publica portas no host; `docker-compose.local.yml` publica somente web e API para desenvolvimento.
+
+Para uma execução local fora da rede Docker do servidor, ajuste `DATABASE_URL` para um PostgreSQL acessível pela máquina. No servidor, o acesso direto publicado ao PostgreSQL é pela porta `5433`; a porta `5432` do host pertence ao pooler e não deve ser usada como conexão direta.
 
 ## Desenvolvimento local
 
@@ -32,6 +35,8 @@ pnpm dev
 ```
 
 Web: `http://localhost:3000`. API: `http://localhost:3001`. Swagger: `http://localhost:3001/api/docs`.
+
+No Dokploy, web e API usam o mesmo domínio: a interface fica na raiz e a API em `/api`. Para a publicação atual, configure `WEB_URL` e `CORS_ORIGINS` como `https://expertex.aptechinfo.com.br:75` e `NEXT_PUBLIC_API_URL` como `https://expertex.aptechinfo.com.br:75/api/v1`.
 
 ## Banco, seed e autenticação
 
