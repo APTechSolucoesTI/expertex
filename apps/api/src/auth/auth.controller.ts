@@ -27,7 +27,7 @@ export class AuthController {
       sameSite: 'lax',
       secure,
       maxAge: 7 * 86400000,
-      path: '/api/v1/auth',
+      path: '/',
     });
   }
   @Public()
@@ -62,7 +62,7 @@ export class AuthController {
       request.cookies?.expertex_refresh as string | undefined,
     );
     response.clearCookie('expertex_access');
-    response.clearCookie('expertex_refresh', { path: '/api/v1/auth' });
+    response.clearCookie('expertex_refresh', { path: '/' });
     return { ok: true };
   }
   @Get('me') me(@CurrentUser() user: AuthUser) {

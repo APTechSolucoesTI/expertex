@@ -59,3 +59,5 @@ pnpm build
 ```
 
 O Docker/Dokploy recebe toda configuração por variável de ambiente; nenhum segredo deve ser versionado.
+
+Quando a aplicação for publicada em um subcaminho, defina `NEXT_PUBLIC_BASE_PATH` (por exemplo, `/expertex`) durante o build do frontend. A URL pública da API continua sendo informada integralmente em `NEXT_PUBLIC_API_URL`.
