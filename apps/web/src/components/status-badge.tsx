@@ -74,6 +74,21 @@ const map: Record<
     className: "bg-[var(--success-bg)] text-[var(--success-text)]",
     icon: CheckCircle2,
   },
+  COMPLETED_EARLY: {
+    label: "Concluído antecipado",
+    className: "bg-[var(--success-bg)] text-[var(--success-text)]",
+    icon: CheckCircle2,
+  },
+  COMPLETED_ON_TIME: {
+    label: "Concluído no prazo",
+    className: "bg-[var(--success-bg)] text-[var(--success-text)]",
+    icon: CheckCircle2,
+  },
+  COMPLETED_LATE: {
+    label: "Concluído com atraso",
+    className: "bg-[var(--danger-bg)] text-[var(--danger-text)]",
+    icon: AlertTriangle,
+  },
 };
 export function StatusBadge({
   status,

@@ -181,9 +181,9 @@ export default function ReportsPage() {
               <RankCard
                 title="Produção por mês"
                 description="Quantidades produzidas, faturadas e pendentes"
-                rows={query.data.productionByMonth.map((row) => ({
+                rows={query.data.monthly.map((row) => ({
                   label: row.month,
-                  value: row.produced,
+                  value: row.delivered,
                   detail: `${row.billed} faturados · ${row.pending} pendentes`,
                 }))}
               />

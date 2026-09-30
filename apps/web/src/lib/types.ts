@@ -59,39 +59,135 @@ export type ListResult<T> = {
   pageSize: number;
 };
 export type DashboardData = {
+  period: { from: string; to: string; generatedAt: string };
   cards: {
     orders: number;
     quantity: number;
+    deliveredQuantity: number;
+    pendingDelivery: number;
+    billedQuantity: number;
     pendingQuantity: number;
     overdue: number;
+    overdueQuantity: number;
     dueSoon: number;
     onTimeRate: number;
+    lateRate: number;
+    averageDelayDays: number;
     productionValue: number;
     billedValue: number;
     pendingValue: number;
+    atRiskValue: number;
     averageTicket: number;
     outsourced: number;
   };
-  productionByMonth: Array<{
+  monthly: Array<{
     month: string;
-    produced: number;
+    scheduled: number;
+    delivered: number;
     billed: number;
     pending: number;
+    overdue: number;
+    onTime: number;
+    late: number;
+    orders: number;
+    productionValue: number;
+    billedValue: number;
+    lateRate: number;
   }>;
   status: Array<{ name: string; value: number }>;
   category: Array<{ name: string; value: number }>;
-  topProducts: Array<{ label: string; quantity: number; value: number }>;
+  topProducts: Array<{
+    id: string;
+    label: string;
+    quantity: number;
+    value: number;
+    delayedQuantity: number;
+    delayedItems: number;
+    delayDays: number;
+  }>;
+  delayedProducts: Array<{
+    id: string;
+    label: string;
+    quantity: number;
+    value: number;
+    delayedQuantity: number;
+    delayedItems: number;
+    delayDays: number;
+    averageDelayDays: number;
+  }>;
   topCustomers: Array<{
+    id: string;
     label: string;
     quantity: number;
     value: number;
     orders: number;
+    delayedItems: number;
+    delayDays: number;
+  }>;
+  delayedCustomers: Array<{
+    id: string;
+    label: string;
+    quantity: number;
+    value: number;
+    orders: number;
+    delayedItems: number;
+    delayDays: number;
+    averageDelayDays: number;
   }>;
   topMaterials: Array<{ label: string; quantity: number; orders: number }>;
+  aging: Array<{
+    label: string;
+    items: number;
+    quantity: number;
+    value: number;
+  }>;
+  attention: DashboardDrilldownRow[];
   capacities: Array<{
     category: string;
     date: string;
     capacity: number;
     unit: string;
   }>;
+};
+
+export type DashboardDrilldownRow = {
+  id: string;
+  orderId: string;
+  orderNumber: string;
+  customerId: string;
+  customer: string;
+  productId: string;
+  product: string;
+  category: string;
+  quantity: number;
+  billedQuantity: number;
+  pendingQuantity: number;
+  unitValue: number;
+  totalValue: number;
+  billedValue: number;
+  releaseDate: string;
+  dueDate: string;
+  completedAt: string | null;
+  month: string;
+  status: string;
+  outsourced: boolean;
+  deadlineStatus: string;
+  billingStatus: string;
+  delayDays: number;
+  isLate: boolean;
+  isOverdue: boolean;
+};
+
+export type DashboardDrilldownData = {
+  items: DashboardDrilldownRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  summary: {
+    quantity: number;
+    billedQuantity: number;
+    value: number;
+    atRiskValue: number;
+    overdue: number;
+  };
 };

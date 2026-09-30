@@ -51,9 +51,11 @@ export async function api<T>(
 }
 export const formatCurrency = (value: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
-    value,
+    Number.isFinite(Number(value)) ? Number(value) : 0,
   );
 export const formatDate = (value: string | Date) =>
   new Intl.DateTimeFormat("pt-BR").format(new Date(value));
 export const formatNumber = (value: number, maximumFractionDigits = 0) =>
-  new Intl.NumberFormat("pt-BR", { maximumFractionDigits }).format(value);
+  new Intl.NumberFormat("pt-BR", { maximumFractionDigits }).format(
+    Number.isFinite(Number(value)) ? Number(value) : 0,
+  );

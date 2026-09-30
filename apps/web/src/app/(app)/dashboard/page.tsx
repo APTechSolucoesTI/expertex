@@ -1,16 +1,44 @@
 "use client";
+
 import { useQuery } from "@tanstack/react-query";
-import { format, startOfMonth, subDays } from "date-fns";
-import { ptBR } from "date-fns/locale";
-import { useState } from "react";
 import {
-  Area,
-  AreaChart,
+  endOfMonth,
+  format,
+  startOfMonth,
+  startOfYear,
+  subDays,
+  subMonths,
+  subYears,
+} from "date-fns";
+import { ptBR } from "date-fns/locale";
+import {
+  AlertTriangle,
+  ArrowRight,
+  Banknote,
+  Boxes,
+  ChartNoAxesCombined,
+  CircleGauge,
+  Clock3,
+  Download,
+  Factory,
+  FileSpreadsheet,
+  FileText,
+  Layers3,
+  PackageCheck,
+  SlidersHorizontal,
+  TrendingDown,
+  Truck,
+} from "lucide-react";
+import Link from "next/link";
+import { useMemo, useState } from "react";
+import {
   Bar,
   BarChart,
   CartesianGrid,
   Cell,
+  ComposedChart,
   Legend,
+  Line,
   Pie,
   PieChart,
   ResponsiveContainer,
@@ -18,24 +46,12 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
-import {
-  AlertTriangle,
-  ArrowUpRight,
-  Banknote,
-  Boxes,
-  CalendarClock,
-  ChartNoAxesCombined,
-  CircleDollarSign,
-  Clock3,
-  Factory,
-  Layers3,
-  PackageCheck,
-  SlidersHorizontal,
-  Truck,
-} from "lucide-react";
+import { toast } from "sonner";
 import { api, formatCurrency, formatNumber } from "@/lib/api";
-import type { DashboardData, Order } from "@/lib/types";
+import type { DashboardData } from "@/lib/types";
+import { DataState, LoadingState } from "@/components/data-state";
 import { PageHeader } from "@/components/page-header";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -43,7 +59,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import {
   Select,
   SelectContent,
@@ -51,15 +66,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from "@/components/ui/sheet";
-import { DataState, LoadingState } from "@/components/data-state";
-import { StatusBadge } from "@/components/status-badge";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const statusLabel: Record<string, string> = {
   WAITING: "Aguardando",
@@ -82,61 +89,218 @@ const colors = [
   "#667085",
   "#e7000b",
 ];
+const chartTooltip = {
+  borderRadius: 8,
+  borderColor: "var(--border)",
+  background: "var(--popover)",
+  color: "var(--popover-foreground)",
+  fontSize: 12,
+};
+
+function periodRange(period: string) {
+  const to = new Date();
+  if (period === "month") return { from: startOfMonth(to), to: endOfMonth(to) };
+  if (period === "quarter") return { from: subMonths(startOfMonth(to), 2), to };
+  if (period === "year") return { from: startOfYear(to), to };
+  if (period === "12months") return { from: subMonths(to, 11), to };
+  if (period === "all") return { from: subYears(to, 5), to };
+  return { from: subDays(to, Number(period)), to };
+}
+
+const monthLabel = (value: unknown) =>
+  format(new Date(`${String(value)}-02T12:00:00`), "MMM/yy", { locale: ptBR });
+
 export default function DashboardPage() {
-  const [period, setPeriod] = useState("30");
+  const [period, setPeriod] = useState("all");
   const [category, setCategory] = useState("all");
   const [status, setStatus] = useState("all");
   const [outsourced, setOutsourced] = useState("all");
-  const [drill, setDrill] = useState<string | null>(null);
-  const to = new Date();
-  const from =
-    period === "month" ? startOfMonth(to) : subDays(to, Number(period));
-  const params = new URLSearchParams({
-    from: format(from, "yyyy-MM-dd"),
-    to: format(to, "yyyy-MM-dd"),
-  });
-  if (category !== "all") params.set("category", category);
-  if (status !== "all") params.set("status", status);
-  if (outsourced !== "all") params.set("outsourced", outsourced);
+  const [exporting, setExporting] = useState("");
+  const { from, to } = periodRange(period);
+  const params = useMemo(() => {
+    const next = new URLSearchParams({
+      from: format(from, "yyyy-MM-dd"),
+      to: format(to, "yyyy-MM-dd"),
+    });
+    if (category !== "all") next.set("category", category);
+    if (status !== "all") next.set("status", status);
+    if (outsourced !== "all") next.set("outsourced", outsourced);
+    return next;
+  }, [category, from, outsourced, status, to]);
   const query = useQuery({
-    queryKey: ["dashboard", params.toString()],
+    queryKey: ["dashboard-premium", params.toString()],
     queryFn: () => api<DashboardData>(`/dashboard/overview?${params}`),
   });
-  const drillQuery = useQuery({
-    queryKey: ["dashboard-drill", drill, params.toString()],
-    queryFn: () =>
-      api<{ items: Order[]; total: number }>(
-        `/dashboard/drilldown?metric=${drill}&${params}`,
-      ),
-    enabled: !!drill,
-  });
+  const detailsHref = (metric: string, extras?: Record<string, string>) => {
+    const next = new URLSearchParams(params);
+    next.set("metric", metric);
+    Object.entries(extras ?? {}).forEach(([key, value]) =>
+      next.set(key, value),
+    );
+    return `/dashboard/detalhes?${next}`;
+  };
+
+  const exportDashboard = async (type: "xlsx" | "pdf") => {
+    if (!query.data) return;
+    setExporting(type);
+    try {
+      if (type === "xlsx") {
+        const XLSX = await import("xlsx");
+        const wb = XLSX.utils.book_new();
+        const summary = [
+          ["Indicador", "Valor"],
+          ["Ordens", query.data.cards.orders],
+          ["Quantidade prevista", query.data.cards.quantity],
+          ["Quantidade entregue", query.data.cards.deliveredQuantity],
+          ["Quantidade faturada", query.data.cards.billedQuantity],
+          ["Itens atrasados", query.data.cards.overdue],
+          ["Taxa de atraso", query.data.cards.lateRate / 100],
+          ["Entregue no prazo", query.data.cards.onTimeRate / 100],
+          ["Valor produzido", query.data.cards.productionValue],
+          ["Valor faturado", query.data.cards.billedValue],
+          ["Valor em risco", query.data.cards.atRiskValue],
+        ];
+        const wsSummary = XLSX.utils.aoa_to_sheet(summary);
+        wsSummary["!cols"] = [{ wch: 28 }, { wch: 18 }];
+        XLSX.utils.book_append_sheet(wb, wsSummary, "Resumo");
+        XLSX.utils.book_append_sheet(
+          wb,
+          XLSX.utils.json_to_sheet(
+            query.data.monthly.map((row) => ({
+              Mês: row.month,
+              Ordens: row.orders,
+              Previsto: row.scheduled,
+              Entregue: row.delivered,
+              Faturado: row.billed,
+              Pendente: row.pending,
+              Atrasado: row.overdue,
+              "Taxa de atraso": row.lateRate / 100,
+              "Valor produzido": row.productionValue,
+              "Valor faturado": row.billedValue,
+            })),
+          ),
+          "Evolução mensal",
+        );
+        XLSX.utils.book_append_sheet(
+          wb,
+          XLSX.utils.json_to_sheet(query.data.delayedProducts),
+          "Produtos com atraso",
+        );
+        XLSX.utils.book_append_sheet(
+          wb,
+          XLSX.utils.json_to_sheet(query.data.delayedCustomers),
+          "Clientes e atrasos",
+        );
+        XLSX.writeFile(
+          wb,
+          `dashboard-expertex-${format(new Date(), "yyyy-MM-dd")}.xlsx`,
+        );
+      } else {
+        const { jsPDF } = await import("jspdf");
+        const doc = new jsPDF({ orientation: "landscape" });
+        doc.setTextColor(13, 43, 94);
+        doc.setFontSize(20);
+        doc.text("Expertex — Painel executivo de PCP", 14, 18);
+        doc.setTextColor(80);
+        doc.setFontSize(9);
+        doc.text(
+          `Período: ${format(from, "dd/MM/yyyy")} a ${format(to, "dd/MM/yyyy")} · Gerado em ${format(new Date(), "dd/MM/yyyy HH:mm")}`,
+          14,
+          25,
+        );
+        const metrics = [
+          ["Ordens", formatNumber(query.data.cards.orders)],
+          ["Previsto", formatNumber(query.data.cards.quantity, 1)],
+          ["Entregue", formatNumber(query.data.cards.deliveredQuantity, 1)],
+          ["Faturado", formatNumber(query.data.cards.billedQuantity, 1)],
+          ["Atrasados", formatNumber(query.data.cards.overdue)],
+          ["No prazo", `${formatNumber(query.data.cards.onTimeRate, 1)}%`],
+          ["Valor em risco", formatCurrency(query.data.cards.atRiskValue)],
+        ];
+        metrics.forEach(([label, value], index) => {
+          const x = 14 + index * 39;
+          doc.setFillColor(241, 246, 249);
+          doc.roundedRect(x, 33, 35, 18, 2, 2, "F");
+          doc.setTextColor(102, 112, 133);
+          doc.setFontSize(7);
+          doc.text(label, x + 3, 39);
+          doc.setTextColor(17, 24, 39);
+          doc.setFontSize(10);
+          doc.text(value, x + 3, 47);
+        });
+        doc.setFontSize(11);
+        doc.text("Evolução mensal", 14, 63);
+        doc.setFontSize(8);
+        query.data.monthly.slice(-12).forEach((row, index) => {
+          const y = 72 + index * 8;
+          doc.text(monthLabel(row.month), 14, y);
+          doc.text(`Previsto ${formatNumber(row.scheduled, 1)}`, 40, y);
+          doc.text(`Entregue ${formatNumber(row.delivered, 1)}`, 82, y);
+          doc.text(`Faturado ${formatNumber(row.billed, 1)}`, 126, y);
+          doc.text(`Atrasado ${formatNumber(row.overdue, 1)}`, 168, y);
+          doc.text(`Taxa ${formatNumber(row.lateRate, 1)}%`, 212, y);
+        });
+        doc.save(`dashboard-expertex-${format(new Date(), "yyyy-MM-dd")}.pdf`);
+      }
+      toast.success(`Dashboard exportado em ${type.toUpperCase()}.`);
+    } catch (error) {
+      toast.error(
+        error instanceof Error
+          ? error.message
+          : "Falha ao exportar o dashboard.",
+      );
+    } finally {
+      setExporting("");
+    }
+  };
+
   return (
     <>
       <PageHeader
-        title="Visão geral da produção"
-        description={`Indicadores consolidados até ${format(to, "dd 'de' MMMM", { locale: ptBR })}. Clique em uma métrica para abrir os pedidos relacionados.`}
+        title="Inteligência da produção"
+        description="Indicadores de PCP, prazos, faturamento e risco operacional em uma visão executiva. Cada indicador abre sua planilha analítica."
         icon={ChartNoAxesCombined}
+        action={
+          <div className="flex gap-2">
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!!exporting || !query.data}
+              onClick={() => exportDashboard("xlsx")}
+            >
+              <FileSpreadsheet className="size-4" /> Excel
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!!exporting || !query.data}
+              onClick={() => exportDashboard("pdf")}
+            >
+              <FileText className="size-4" /> PDF
+            </Button>
+          </div>
+        }
       />
+
       <div className="mb-5 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3 shadow-card">
         <div className="mr-1 flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-          <SlidersHorizontal className="size-4" />
-          Filtros
+          <SlidersHorizontal className="size-4" /> Filtros globais
         </div>
         <Select value={period} onValueChange={setPeriod}>
-          <SelectTrigger className="h-9 w-[150px]">
+          <SelectTrigger className="h-9 w-[168px]">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="7">Últimos 7 dias</SelectItem>
-            <SelectItem value="30">Últimos 30 dias</SelectItem>
-            <SelectItem value="90">Últimos 90 dias</SelectItem>
             <SelectItem value="month">Este mês</SelectItem>
-            <SelectItem value="365">Este ano</SelectItem>
+            <SelectItem value="quarter">Últimos 3 meses</SelectItem>
+            <SelectItem value="year">Este ano</SelectItem>
+            <SelectItem value="12months">Últimos 12 meses</SelectItem>
+            <SelectItem value="all">Todo o histórico</SelectItem>
           </SelectContent>
         </Select>
         <Select value={category} onValueChange={setCategory}>
-          <SelectTrigger className="h-9 w-[150px]">
-            <SelectValue placeholder="Categoria" />
+          <SelectTrigger className="h-9 w-[155px]">
+            <SelectValue />
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todas categorias</SelectItem>
@@ -151,6 +315,7 @@ export default function DashboardPage() {
           </SelectTrigger>
           <SelectContent>
             <SelectItem value="all">Todos os status</SelectItem>
+            <SelectItem value="WAITING">Aguardando</SelectItem>
             <SelectItem value="RELEASED">Liberado</SelectItem>
             <SelectItem value="IN_PRODUCTION">Em produção</SelectItem>
             <SelectItem value="OUTSOURCED">Terceirizado</SelectItem>
@@ -158,7 +323,7 @@ export default function DashboardPage() {
           </SelectContent>
         </Select>
         <Select value={outsourced} onValueChange={setOutsourced}>
-          <SelectTrigger className="h-9 w-[150px]">
+          <SelectTrigger className="h-9 w-[155px]">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -167,103 +332,88 @@ export default function DashboardPage() {
             <SelectItem value="true">Terceirizada</SelectItem>
           </SelectContent>
         </Select>
+        <div className="ml-auto hidden text-right text-[11px] text-muted-foreground lg:block">
+          <span className="block font-medium text-foreground">
+            Período analisado
+          </span>
+          {format(from, "dd MMM yyyy", { locale: ptBR })} —{" "}
+          {format(to, "dd MMM yyyy", { locale: ptBR })}
+        </div>
       </div>
+
       {query.isLoading ? (
-        <LoadingState rows={10} />
+        <LoadingState rows={12} />
       ) : query.isError ? (
         <DataState
           type="error"
           action={{ label: "Tentar novamente", onClick: () => query.refetch() }}
         />
-      ) : (
-        query.data && <DashboardContent data={query.data} onDrill={setDrill} />
-      )}
-      <Sheet open={!!drill} onOpenChange={(open) => !open && setDrill(null)}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-xl">
-          <SheetHeader>
-            <SheetTitle>Pedidos relacionados</SheetTitle>
-            <SheetDescription>
-              Registros que compõem o indicador selecionado.
-            </SheetDescription>
-          </SheetHeader>
-          <div className="mt-6 space-y-2">
-            {drillQuery.isLoading ? (
-              <LoadingState />
-            ) : drillQuery.data?.items.length ? (
-              drillQuery.data.items.map((order) => (
-                <a
-                  href={`/pedidos/${order.id}`}
-                  key={order.id}
-                  className="flex items-center gap-3 rounded-lg border p-3 hover:bg-muted"
-                >
-                  <div className="grid size-10 place-items-center rounded bg-secondary font-mono text-xs font-bold text-secondary-foreground">
-                    {order.number}
-                  </div>
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">
-                      {order.customer.name}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatNumber(order.totalQuantity, 1)} itens ·{" "}
-                      {formatCurrency(order.totalValue)}
-                    </p>
-                  </div>
-                  <StatusBadge status={order.operationalStatus} />
-                  <ArrowUpRight className="size-4 text-muted-foreground" />
-                </a>
-              ))
-            ) : (
-              <DataState type="empty" />
-            )}
-          </div>
-        </SheetContent>
-      </Sheet>
+      ) : query.data ? (
+        <DashboardContent data={query.data} detailsHref={detailsHref} />
+      ) : null}
     </>
   );
 }
+
 function DashboardContent({
   data,
-  onDrill,
+  detailsHref,
 }: {
   data: DashboardData;
-  onDrill: (metric: string) => void;
+  detailsHref: (metric: string, extras?: Record<string, string>) => string;
 }) {
   const cards = [
     {
       label: "Ordens no período",
       value: formatNumber(data.cards.orders),
-      detail: `${formatNumber(data.cards.quantity, 1)} peças`,
+      detail: `${formatNumber(data.cards.quantity, 1)} peças previstas`,
       icon: Boxes,
-      metric: "orders",
+      metric: "all",
     },
     {
-      label: "Em produção",
-      value: formatCurrency(data.cards.productionValue),
-      detail: `Ticket médio ${formatCurrency(data.cards.averageTicket)}`,
+      label: "Para entregar",
+      value: formatNumber(data.cards.pendingDelivery, 1),
+      detail: `${formatNumber(data.cards.dueSoon)} vencendo em breve`,
       icon: Factory,
       metric: "production",
     },
     {
-      label: "Pedidos atrasados",
+      label: "Itens atrasados",
       value: formatNumber(data.cards.overdue),
-      detail: `${data.cards.dueSoon} vencendo em breve`,
+      detail: `${formatNumber(data.cards.overdueQuantity, 1)} peças · ${formatCurrency(data.cards.atRiskValue)}`,
       icon: AlertTriangle,
       metric: "overdue",
-      danger: data.cards.overdue > 0,
+      tone: "danger",
     },
     {
-      label: "Faturado",
-      value: formatCurrency(data.cards.billedValue),
-      detail: `${formatCurrency(data.cards.pendingValue)} pendente`,
+      label: "Quantidade faturada",
+      value: formatNumber(data.cards.billedQuantity, 1),
+      detail: formatCurrency(data.cards.billedValue),
       icon: Banknote,
       metric: "billed",
     },
     {
       label: "Entregue no prazo",
-      value: `${data.cards.onTimeRate.toFixed(1).replace(".", ",")}%`,
-      detail: "das ordens concluídas",
+      value: `${formatNumber(data.cards.onTimeRate, 1)}%`,
+      detail: `${formatNumber(data.cards.deliveredQuantity, 1)} peças concluídas`,
       icon: PackageCheck,
       metric: "ontime",
+      tone: "success",
+    },
+    {
+      label: "Taxa de atraso",
+      value: `${formatNumber(data.cards.lateRate, 1)}%`,
+      detail: `${formatNumber(data.cards.averageDelayDays, 1)} dias em média`,
+      icon: TrendingDown,
+      metric: "late",
+      tone: data.cards.lateRate > 20 ? "danger" : undefined,
+    },
+    {
+      label: "Valor produzido",
+      value: formatCurrency(data.cards.productionValue),
+      detail: `Ticket médio ${formatCurrency(data.cards.averageTicket)}`,
+      icon: CircleGauge,
+      metric: "all",
     },
     {
       label: "Terceirizados",
@@ -275,317 +425,686 @@ function DashboardContent({
   ];
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-6">
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 2xl:grid-cols-8">
         {cards.map((card) => (
-          <button
-            key={card.label}
-            onClick={() => onDrill(card.metric)}
-            className="group rounded-lg border bg-card p-4 text-left shadow-card transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
-          >
-            <div className="flex items-start justify-between">
-              <span
-                className={`grid size-8 place-items-center rounded-md ${card.danger ? "bg-[var(--danger-bg)] text-[var(--danger-text)]" : "bg-secondary text-secondary-foreground"}`}
-              >
-                <card.icon className="size-4" />
-              </span>
-              <ArrowUpRight className="size-3.5 text-muted-foreground opacity-0 transition group-hover:opacity-100" />
-            </div>
-            <p className="mt-4 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
-              {card.label}
-            </p>
-            <p className="mt-1 text-xl font-bold tabular">{card.value}</p>
-            <p className="mt-1 truncate text-[11px] text-muted-foreground">
-              {card.detail}
-            </p>
-          </button>
+          <KpiCard key={card.label} {...card} href={detailsHref(card.metric)} />
         ))}
       </div>
-      <div className="grid gap-5 xl:grid-cols-[1.65fr_1fr]">
-        <Card className="shadow-card">
-          <CardHeader>
-            <CardTitle className="text-base">Ritmo de produção</CardTitle>
-            <CardDescription>
-              Produzido, faturado e pendente por mês
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="h-80">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={data.productionByMonth}>
-                <defs>
-                  <linearGradient id="produced" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#1686a7" stopOpacity={0.28} />
-                    <stop offset="95%" stopColor="#1686a7" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid
-                  strokeDasharray="3 3"
-                  vertical={false}
-                  stroke="var(--border)"
-                />
-                <XAxis
-                  dataKey="month"
-                  tick={{ fontSize: 11 }}
-                  tickFormatter={(value) =>
-                    format(new Date(`${value}-02`), "MMM/yy", { locale: ptBR })
-                  }
-                />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: 8,
-                    borderColor: "var(--border)",
-                    background: "var(--popover)",
-                    fontSize: 12,
-                  }}
-                />
-                <Legend iconType="circle" wrapperStyle={{ fontSize: 11 }} />
-                <Area
-                  type="monotone"
-                  dataKey="produced"
-                  name="Produzido"
-                  stroke="#1686a7"
-                  fill="url(#produced)"
-                  strokeWidth={2}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="billed"
-                  name="Faturado"
-                  stroke="#0d2b5e"
-                  fill="transparent"
-                  strokeWidth={2}
-                />
-                <Area
-                  type="monotone"
-                  dataKey="pending"
-                  name="Pendente"
-                  stroke="#eab308"
-                  fill="transparent"
-                  strokeWidth={2}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-        <Card className="shadow-card">
-          <CardHeader>
-            <CardTitle className="text-base">Status da produção</CardTitle>
-            <CardDescription>
-              Distribuição da quantidade por etapa
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="h-80">
-            <ResponsiveContainer width="100%" height="100%">
-              <PieChart>
-                <Pie
-                  data={data.status.map((item) => ({
-                    ...item,
-                    label: statusLabel[item.name] ?? item.name,
-                  }))}
-                  dataKey="value"
-                  nameKey="label"
-                  innerRadius={66}
-                  outerRadius={98}
-                  paddingAngle={2}
+
+      <Tabs defaultValue="executive" className="gap-4">
+        <div className="overflow-x-auto border-b">
+          <TabsList variant="line" className="h-11 min-w-max">
+            <TabsTrigger value="executive">Visão executiva</TabsTrigger>
+            <TabsTrigger value="delays">Prazos & atrasos</TabsTrigger>
+            <TabsTrigger value="mix">Mix & clientes</TabsTrigger>
+          </TabsList>
+        </div>
+
+        <TabsContent value="executive" className="space-y-5">
+          <div className="grid gap-5 xl:grid-cols-2">
+            <MonthlyBarCard
+              title="Quantidade faturada por mês"
+              description="Volume faturado no mês de prazo"
+              total={data.cards.billedQuantity}
+              data={data.monthly}
+              dataKey="billed"
+              color="#1686a7"
+              href={detailsHref("billed")}
+            />
+            <MonthlyBarCard
+              title="Quantidade para entregar por mês"
+              description="Carteira ativa distribuída pelo prazo"
+              total={data.cards.pendingDelivery}
+              data={data.monthly}
+              dataKey="pending"
+              color="#0d2b5e"
+              href={detailsHref("production")}
+            />
+          </div>
+          <div className="grid gap-5 xl:grid-cols-[1.65fr_1fr]">
+            <ChartCard
+              title="Planejado × entregue × faturado"
+              description="Comparação mensal de volume para medir execução do PCP"
+              href={detailsHref("all")}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={data.monthly}>
+                  <CartesianGrid
+                    vertical={false}
+                    strokeDasharray="3 3"
+                    stroke="var(--border)"
+                  />
+                  <XAxis
+                    dataKey="month"
+                    tickFormatter={monthLabel}
+                    tick={{ fontSize: 10 }}
+                  />
+                  <YAxis tick={{ fontSize: 10 }} />
+                  <Tooltip
+                    contentStyle={chartTooltip}
+                    labelFormatter={monthLabel}
+                    formatter={(value) => formatNumber(Number(value), 1)}
+                  />
+                  <Legend iconType="circle" wrapperStyle={{ fontSize: 11 }} />
+                  <Bar
+                    dataKey="scheduled"
+                    name="Previsto"
+                    fill="#cbd5e1"
+                    radius={[3, 3, 0, 0]}
+                  />
+                  <Bar
+                    dataKey="delivered"
+                    name="Entregue"
+                    fill="#00a7b5"
+                    radius={[3, 3, 0, 0]}
+                  />
+                  <Line
+                    dataKey="billed"
+                    name="Faturado"
+                    stroke="#0d2b5e"
+                    strokeWidth={2.5}
+                    dot={{ r: 3 }}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </ChartCard>
+            <ChartCard
+              title="Status da produção"
+              description="Quantidade distribuída por etapa"
+              href={detailsHref("all")}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={data.status.map((item) => ({
+                      ...item,
+                      label: statusLabel[item.name] ?? item.name,
+                    }))}
+                    dataKey="value"
+                    nameKey="label"
+                    innerRadius={68}
+                    outerRadius={100}
+                    paddingAngle={2}
+                  >
+                    {data.status.map((_, index) => (
+                      <Cell key={index} fill={colors[index % colors.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    contentStyle={chartTooltip}
+                    formatter={(value) => formatNumber(Number(value), 1)}
+                  />
+                  <Legend iconType="circle" wrapperStyle={{ fontSize: 10 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            </ChartCard>
+          </div>
+          <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
+            <ChartCard
+              title="Evolução financeira"
+              description="Valor produzido, faturado e saldo mensal"
+              href={detailsHref("pending")}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={data.monthly}>
+                  <CartesianGrid
+                    vertical={false}
+                    strokeDasharray="3 3"
+                    stroke="var(--border)"
+                  />
+                  <XAxis
+                    dataKey="month"
+                    tickFormatter={monthLabel}
+                    tick={{ fontSize: 10 }}
+                  />
+                  <YAxis
+                    tick={{ fontSize: 10 }}
+                    tickFormatter={(value) => `${Math.round(value / 1000)}k`}
+                  />
+                  <Tooltip
+                    contentStyle={chartTooltip}
+                    labelFormatter={monthLabel}
+                    formatter={(value) => formatCurrency(Number(value))}
+                  />
+                  <Legend iconType="circle" wrapperStyle={{ fontSize: 11 }} />
+                  <Bar
+                    dataKey="productionValue"
+                    name="Produzido"
+                    fill="#a5dce6"
+                    radius={[3, 3, 0, 0]}
+                  />
+                  <Line
+                    dataKey="billedValue"
+                    name="Faturado"
+                    stroke="#0d2b5e"
+                    strokeWidth={2.5}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </ChartCard>
+            <AgingCard data={data.aging} href={detailsHref("overdue")} />
+          </div>
+        </TabsContent>
+
+        <TabsContent value="delays" className="space-y-5">
+          <div className="grid gap-5 xl:grid-cols-[1.65fr_1fr]">
+            <ChartCard
+              title="Atrasos por mês"
+              description="Quantidade atrasada e taxa de atraso da carteira"
+              href={detailsHref("late")}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <ComposedChart data={data.monthly}>
+                  <CartesianGrid
+                    vertical={false}
+                    strokeDasharray="3 3"
+                    stroke="var(--border)"
+                  />
+                  <XAxis
+                    dataKey="month"
+                    tickFormatter={monthLabel}
+                    tick={{ fontSize: 10 }}
+                  />
+                  <YAxis yAxisId="qty" tick={{ fontSize: 10 }} />
+                  <YAxis
+                    yAxisId="rate"
+                    orientation="right"
+                    domain={[0, 100]}
+                    tick={{ fontSize: 10 }}
+                    tickFormatter={(value) => `${value}%`}
+                  />
+                  <Tooltip
+                    contentStyle={chartTooltip}
+                    labelFormatter={monthLabel}
+                  />
+                  <Legend iconType="circle" wrapperStyle={{ fontSize: 11 }} />
+                  <Bar
+                    yAxisId="qty"
+                    dataKey="overdue"
+                    name="Atrasado"
+                    fill="#ef4444"
+                    radius={[3, 3, 0, 0]}
+                  />
+                  <Line
+                    yAxisId="rate"
+                    dataKey="lateRate"
+                    name="Taxa de atraso"
+                    stroke="#eab308"
+                    strokeWidth={2.5}
+                  />
+                </ComposedChart>
+              </ResponsiveContainer>
+            </ChartCard>
+            <AttentionCard
+              rows={data.attention}
+              href={detailsHref("overdue")}
+            />
+          </div>
+          <div className="grid gap-5 xl:grid-cols-2">
+            <ChartCard
+              title="Produtos que mais atrasam"
+              description="Ranking por quantidade atrasada"
+              href={detailsHref("late")}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={data.delayedProducts}
+                  layout="vertical"
+                  margin={{ left: 12 }}
                 >
-                  {data.status.map((_, index) => (
-                    <Cell key={index} fill={colors[index % colors.length]} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: 8,
-                    borderColor: "var(--border)",
-                    background: "var(--popover)",
-                    fontSize: 12,
-                  }}
-                />
-                <Legend iconType="circle" wrapperStyle={{ fontSize: 11 }} />
-              </PieChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-      </div>
-      <div className="grid gap-5 xl:grid-cols-3">
-        <Card className="shadow-card xl:col-span-2">
-          <CardHeader className="flex-row items-center justify-between">
-            <div>
-              <CardTitle className="text-base">Produtos em destaque</CardTitle>
-              <CardDescription>Top 10 por valor produzido</CardDescription>
-            </div>
-            <CircleDollarSign className="size-5 text-muted-foreground" />
-          </CardHeader>
-          <CardContent className="h-80">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={data.topProducts}
-                layout="vertical"
-                margin={{ left: 10 }}
-              >
-                <CartesianGrid
-                  horizontal={false}
-                  strokeDasharray="3 3"
-                  stroke="var(--border)"
-                />
-                <XAxis type="number" hide />
-                <YAxis
-                  dataKey="label"
-                  type="category"
-                  width={150}
-                  tick={{ fontSize: 10 }}
-                  tickFormatter={(v) =>
-                    v.length > 24 ? `${v.slice(0, 24)}…` : v
-                  }
-                />
-                <Tooltip
-                  formatter={(value) => formatCurrency(Number(value))}
-                  contentStyle={{
-                    borderRadius: 8,
-                    borderColor: "var(--border)",
-                    background: "var(--popover)",
-                    fontSize: 12,
-                  }}
-                />
-                <Bar
-                  dataKey="value"
-                  name="Valor"
-                  fill="#1686a7"
-                  radius={[0, 4, 4, 0]}
-                  maxBarSize={18}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-        <Card className="shadow-card">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <Layers3 className="size-4 text-primary" />
-              Materiais mais utilizados
-            </CardTitle>
-            <CardDescription>Consumo acumulado no período</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-1">
-            {data.topMaterials.slice(0, 7).map((item, index) => (
-              <div
-                key={item.label}
-                className="flex items-center gap-3 border-b py-2.5 last:border-0"
-              >
-                <span className="w-5 font-mono text-[11px] text-muted-foreground">
-                  {String(index + 1).padStart(2, "0")}
-                </span>
-                <div className="min-w-0 flex-1">
-                  <p
-                    className="truncate text-xs font-semibold"
-                    title={item.label}
+                  <CartesianGrid
+                    horizontal={false}
+                    strokeDasharray="3 3"
+                    stroke="var(--border)"
+                  />
+                  <XAxis type="number" hide />
+                  <YAxis
+                    type="category"
+                    dataKey="label"
+                    width={150}
+                    tick={{ fontSize: 10 }}
+                    tickFormatter={(value) =>
+                      value.length > 24 ? `${value.slice(0, 24)}…` : value
+                    }
+                  />
+                  <Tooltip
+                    contentStyle={chartTooltip}
+                    formatter={(value) =>
+                      `${formatNumber(Number(value), 1)} peças`
+                    }
+                  />
+                  <Bar
+                    dataKey="delayedQuantity"
+                    name="Quantidade atrasada"
+                    fill="#e7000b"
+                    radius={[0, 4, 4, 0]}
+                    maxBarSize={18}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartCard>
+            <RankingCard
+              title="Clientes com maior recorrência de atraso"
+              description="Ocorrências e média de dias"
+              rows={data.delayedCustomers.map((row) => ({
+                label: row.label,
+                value: `${formatNumber(row.delayedItems)} atrasos`,
+                detail: `${formatNumber(row.averageDelayDays, 1)} dias em média · ${row.orders} OS`,
+              }))}
+              href={detailsHref("late")}
+            />
+          </div>
+        </TabsContent>
+
+        <TabsContent value="mix" className="space-y-5">
+          <div className="grid gap-5 xl:grid-cols-[1.5fr_1fr]">
+            <ChartCard
+              title="Produtos por valor produzido"
+              description="Top 10 do mix no período"
+              href={detailsHref("all")}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={data.topProducts}
+                  layout="vertical"
+                  margin={{ left: 12 }}
+                >
+                  <CartesianGrid
+                    horizontal={false}
+                    strokeDasharray="3 3"
+                    stroke="var(--border)"
+                  />
+                  <XAxis type="number" hide />
+                  <YAxis
+                    type="category"
+                    dataKey="label"
+                    width={160}
+                    tick={{ fontSize: 10 }}
+                    tickFormatter={(value) =>
+                      value.length > 26 ? `${value.slice(0, 26)}…` : value
+                    }
+                  />
+                  <Tooltip
+                    contentStyle={chartTooltip}
+                    formatter={(value) => formatCurrency(Number(value))}
+                  />
+                  <Bar
+                    dataKey="value"
+                    name="Valor"
+                    fill="#1686a7"
+                    radius={[0, 4, 4, 0]}
+                    maxBarSize={18}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </ChartCard>
+            <ChartCard
+              title="Produção por categoria"
+              description="Participação de cortinas, persianas e ferragens"
+              href={detailsHref("all")}
+            >
+              <ResponsiveContainer width="100%" height="100%">
+                <PieChart>
+                  <Pie
+                    data={data.category.map((item) => ({
+                      ...item,
+                      label: categoryLabel[item.name] ?? item.name,
+                    }))}
+                    dataKey="value"
+                    nameKey="label"
+                    innerRadius={60}
+                    outerRadius={98}
+                    paddingAngle={2}
                   >
-                    {item.label}
-                  </p>
-                  <p className="text-[11px] text-muted-foreground">
-                    {item.orders} pedidos
-                  </p>
-                </div>
-                <span className="text-xs font-semibold tabular">
-                  {formatNumber(item.quantity, 1)}
-                </span>
-              </div>
-            ))}
-            {!data.topMaterials.length && (
-              <DataState
-                type="empty"
-                title="Sem consumo no período"
-                description="Associe materiais aos itens para acompanhar o ranking."
-              />
-            )}
-          </CardContent>
-        </Card>
-      </div>
-      <div className="grid gap-5 lg:grid-cols-2">
-        <Card className="shadow-card">
-          <CardHeader>
-            <CardTitle className="text-base">Produção por categoria</CardTitle>
-            <CardDescription>
-              Cortinas, persianas e ferragens no mesmo PCP
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="h-64">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart
-                data={data.category.map((item) => ({
-                  ...item,
-                  label: categoryLabel[item.name] ?? item.name,
-                }))}
-              >
-                <CartesianGrid
-                  vertical={false}
-                  strokeDasharray="3 3"
-                  stroke="var(--border)"
-                />
-                <XAxis dataKey="label" tick={{ fontSize: 11 }} />
-                <YAxis tick={{ fontSize: 11 }} />
-                <Tooltip
-                  contentStyle={{
-                    borderRadius: 8,
-                    borderColor: "var(--border)",
-                    background: "var(--popover)",
-                    fontSize: 12,
-                  }}
-                />
-                <Bar
-                  dataKey="value"
-                  name="Quantidade"
-                  fill="#1a6b8a"
-                  radius={[4, 4, 0, 0]}
-                  maxBarSize={52}
-                />
-              </BarChart>
-            </ResponsiveContainer>
-          </CardContent>
-        </Card>
-        <Card className="shadow-card">
-          <CardHeader>
-            <CardTitle className="flex items-center gap-2 text-base">
-              <CalendarClock className="size-4 text-primary" />
-              Capacidade de produção
-            </CardTitle>
-            <CardDescription>
-              Ocupação aparece quando a capacidade diária estiver configurada
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            {data.capacities.length ? (
-              <div className="space-y-3">
-                {data.capacities.slice(0, 6).map((item) => (
-                  <div
-                    key={`${item.category}-${item.date}`}
-                    className="flex items-center justify-between rounded-md bg-muted px-3 py-2 text-xs"
-                  >
-                    <span>{categoryLabel[item.category]}</span>
-                    <span className="font-semibold tabular">
-                      {formatNumber(item.capacity, 1)} {item.unit}/dia
-                    </span>
-                  </div>
-                ))}
-              </div>
-            ) : (
-              <div className="grid min-h-44 place-items-center text-center">
-                <div>
-                  <Clock3 className="mx-auto size-7 text-muted-foreground" />
-                  <p className="mt-3 text-sm font-semibold">
-                    Capacidade ainda não configurada
-                  </p>
-                  <p className="mt-1 text-xs text-muted-foreground">
-                    Defina a capacidade por categoria em Configurações.
-                  </p>
-                  <Button variant="outline" size="sm" className="mt-4" asChild>
-                    <a href="/configuracoes">Configurar capacidade</a>
-                  </Button>
-                </div>
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </div>
+                    {data.category.map((_, index) => (
+                      <Cell key={index} fill={colors[index % colors.length]} />
+                    ))}
+                  </Pie>
+                  <Tooltip
+                    contentStyle={chartTooltip}
+                    formatter={(value) => formatNumber(Number(value), 1)}
+                  />
+                  <Legend iconType="circle" wrapperStyle={{ fontSize: 10 }} />
+                </PieChart>
+              </ResponsiveContainer>
+            </ChartCard>
+          </div>
+          <div className="grid gap-5 xl:grid-cols-2">
+            <RankingCard
+              title="Maiores clientes"
+              description="Valor, volume e quantidade de ordens"
+              rows={data.topCustomers.map((row) => ({
+                label: row.label,
+                value: formatCurrency(row.value),
+                detail: `${row.orders} OS · ${formatNumber(row.quantity, 1)} peças`,
+              }))}
+              href={detailsHref("all")}
+            />
+            <RankingCard
+              title="Materiais mais utilizados"
+              description="Consumo acumulado da carteira"
+              rows={data.topMaterials.map((row) => ({
+                label: row.label,
+                value: formatNumber(row.quantity, 1),
+                detail: `${row.orders} pedidos`,
+              }))}
+              href={detailsHref("all")}
+              icon={Layers3}
+            />
+          </div>
+        </TabsContent>
+      </Tabs>
     </div>
+  );
+}
+
+function KpiCard({
+  label,
+  value,
+  detail,
+  icon: Icon,
+  href,
+  tone,
+}: {
+  label: string;
+  value: string;
+  detail: string;
+  icon: typeof Boxes;
+  href: string;
+  tone?: string;
+}) {
+  const toneClass =
+    tone === "danger"
+      ? "bg-red-50 text-red-700 dark:bg-red-950/50 dark:text-red-300"
+      : tone === "success"
+        ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/50 dark:text-emerald-300"
+        : "bg-secondary text-secondary-foreground";
+  return (
+    <Link
+      href={href}
+      className="group min-w-0 rounded-lg border bg-card p-4 shadow-card transition hover:-translate-y-0.5 hover:border-primary/40 hover:shadow-md"
+    >
+      <div className="flex items-start justify-between">
+        <span
+          className={`grid size-8 place-items-center rounded-md ${toneClass}`}
+        >
+          <Icon className="size-4" />
+        </span>
+        <ArrowRight className="size-3.5 text-muted-foreground opacity-0 transition group-hover:translate-x-0.5 group-hover:opacity-100" />
+      </div>
+      <p className="mt-4 truncate text-[10px] font-semibold uppercase tracking-[.12em] text-muted-foreground">
+        {label}
+      </p>
+      <p className="mt-1 truncate text-xl font-bold tabular">{value}</p>
+      <p
+        className="mt-1 truncate text-[11px] text-muted-foreground"
+        title={detail}
+      >
+        {detail}
+      </p>
+    </Link>
+  );
+}
+
+function MonthlyBarCard({
+  title,
+  description,
+  total,
+  data,
+  dataKey,
+  color,
+  href,
+}: {
+  title: string;
+  description: string;
+  total: number;
+  data: DashboardData["monthly"];
+  dataKey: "billed" | "pending";
+  color: string;
+  href: string;
+}) {
+  return (
+    <Card className="overflow-hidden shadow-card">
+      <CardHeader className="flex-row items-start justify-between gap-3 pb-2">
+        <div>
+          <CardTitle className="text-base">{title}</CardTitle>
+          <CardDescription>{description}</CardDescription>
+        </div>
+        <div className="text-right">
+          <p className="text-2xl font-bold tabular">{formatNumber(total, 1)}</p>
+          <Link
+            href={href}
+            className="text-[11px] font-medium text-primary hover:underline"
+          >
+            Abrir dados
+          </Link>
+        </div>
+      </CardHeader>
+      <CardContent className="h-64 pt-2">
+        <ResponsiveContainer width="100%" height="100%">
+          <BarChart data={data}>
+            <CartesianGrid vertical={false} stroke="var(--border)" />
+            <XAxis
+              dataKey="month"
+              tickFormatter={monthLabel}
+              tick={{ fontSize: 10 }}
+            />
+            <YAxis hide />
+            <Tooltip
+              contentStyle={chartTooltip}
+              labelFormatter={monthLabel}
+              formatter={(value) => formatNumber(Number(value), 1)}
+            />
+            <Bar
+              dataKey={dataKey}
+              name="Quantidade"
+              fill={color}
+              radius={[4, 4, 0, 0]}
+              maxBarSize={44}
+              label={{
+                position: "top",
+                fontSize: 10,
+                fill: "var(--foreground)",
+              }}
+            />
+          </BarChart>
+        </ResponsiveContainer>
+      </CardContent>
+    </Card>
+  );
+}
+
+function ChartCard({
+  title,
+  description,
+  href,
+  children,
+}: {
+  title: string;
+  description: string;
+  href: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Card className="shadow-card">
+      <CardHeader className="flex-row items-start justify-between gap-3">
+        <div>
+          <CardTitle className="text-base">{title}</CardTitle>
+          <CardDescription>{description}</CardDescription>
+        </div>
+        <Button asChild variant="ghost" size="sm" className="shrink-0">
+          <Link href={href}>
+            Planilha <ArrowRight className="size-3.5" />
+          </Link>
+        </Button>
+      </CardHeader>
+      <CardContent className="h-80">{children}</CardContent>
+    </Card>
+  );
+}
+
+function AgingCard({
+  data,
+  href,
+}: {
+  data: DashboardData["aging"];
+  href: string;
+}) {
+  const max = Math.max(1, ...data.map((row) => row.quantity));
+  return (
+    <Card className="shadow-card">
+      <CardHeader className="flex-row items-start justify-between">
+        <div>
+          <CardTitle className="text-base">Aging do backlog</CardTitle>
+          <CardDescription>Tempo de atraso da carteira aberta</CardDescription>
+        </div>
+        <Clock3 className="size-5 text-muted-foreground" />
+      </CardHeader>
+      <CardContent className="space-y-4">
+        {data.map((row, index) => (
+          <div key={row.label}>
+            <div className="mb-1.5 flex items-center justify-between text-xs">
+              <span className="font-medium">{row.label}</span>
+              <span className="tabular text-muted-foreground">
+                {formatNumber(row.quantity, 1)} peças ·{" "}
+                {formatCurrency(row.value)}
+              </span>
+            </div>
+            <div className="h-2 overflow-hidden rounded-full bg-muted">
+              <div
+                className="h-full rounded-full"
+                style={{
+                  width: `${Math.max(3, (row.quantity / max) * 100)}%`,
+                  background: ["#facc15", "#fb923c", "#ef4444", "#991b1b"][
+                    index
+                  ],
+                }}
+              />
+            </div>
+          </div>
+        ))}
+        <Button asChild variant="outline" className="w-full">
+          <Link href={href}>
+            Analisar carteira atrasada <ArrowRight className="size-4" />
+          </Link>
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function AttentionCard({
+  rows,
+  href,
+}: {
+  rows: DashboardData["attention"];
+  href: string;
+}) {
+  return (
+    <Card className="shadow-card">
+      <CardHeader className="flex-row items-start justify-between">
+        <div>
+          <CardTitle className="text-base">Prioridade de hoje</CardTitle>
+          <CardDescription>
+            Itens mais críticos por atraso e valor
+          </CardDescription>
+        </div>
+        <AlertTriangle className="size-5 text-red-500" />
+      </CardHeader>
+      <CardContent className="divide-y">
+        {rows.slice(0, 6).map((row) => (
+          <Link
+            href={`/pedidos/${row.orderId}`}
+            key={row.id}
+            className="flex items-center gap-3 py-2.5 hover:text-primary"
+          >
+            <span className="w-12 font-mono text-[11px] font-semibold">
+              #{row.orderNumber}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-medium">{row.customer}</p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                {row.product}
+              </p>
+            </div>
+            <div className="text-right">
+              <p className="text-xs font-semibold text-red-600">
+                {row.delayDays} dias
+              </p>
+              <p className="text-[10px] text-muted-foreground">
+                {formatCurrency(row.totalValue)}
+              </p>
+            </div>
+          </Link>
+        ))}
+        {!rows.length && (
+          <DataState
+            type="empty"
+            title="Nenhum item crítico"
+            description="A carteira não possui itens vencidos neste período."
+          />
+        )}
+        <Button asChild variant="ghost" className="mt-2 w-full">
+          <Link href={href}>
+            Ver planilha completa <ArrowRight className="size-4" />
+          </Link>
+        </Button>
+      </CardContent>
+    </Card>
+  );
+}
+
+function RankingCard({
+  title,
+  description,
+  rows,
+  href,
+  icon: Icon = Download,
+}: {
+  title: string;
+  description: string;
+  rows: Array<{ label: string; value: string; detail: string }>;
+  href: string;
+  icon?: typeof Download;
+}) {
+  return (
+    <Card className="shadow-card">
+      <CardHeader className="flex-row items-start justify-between">
+        <div>
+          <CardTitle className="text-base">{title}</CardTitle>
+          <CardDescription>{description}</CardDescription>
+        </div>
+        <Icon className="size-5 text-muted-foreground" />
+      </CardHeader>
+      <CardContent className="divide-y">
+        {rows.slice(0, 10).map((row, index) => (
+          <div
+            key={`${row.label}-${index}`}
+            className="flex items-center gap-3 py-2.5"
+          >
+            <span className="w-6 font-mono text-[10px] text-muted-foreground">
+              {String(index + 1).padStart(2, "0")}
+            </span>
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-xs font-semibold" title={row.label}>
+                {row.label}
+              </p>
+              <p className="truncate text-[11px] text-muted-foreground">
+                {row.detail}
+              </p>
+            </div>
+            <span className="shrink-0 text-xs font-semibold tabular">
+              {row.value}
+            </span>
+          </div>
+        ))}
+        {!rows.length && <DataState type="empty" />}
+        <Button asChild variant="ghost" className="mt-2 w-full">
+          <Link href={href}>
+            Explorar em planilha <ArrowRight className="size-4" />
+          </Link>
+        </Button>
+      </CardContent>
+    </Card>
   );
 }
