@@ -1,0 +1,137 @@
+import { z } from "zod";
+
+export const operationalStatuses = [
+  "WAITING",
+  "RELEASED",
+  "IN_PRODUCTION",
+  "OUTSOURCED",
+  "COMPLETED",
+  "CANCELED",
+] as const;
+export type OperationalStatus = (typeof operationalStatuses)[number];
+export const billingStatuses = ["PENDING", "PARTIAL", "BILLED"] as const;
+export type BillingStatus = (typeof billingStatuses)[number];
+export const productCategories = ["CURTAIN", "BLIND", "HARDWARE"] as const;
+export type ProductCategory = (typeof productCategories)[number];
+export const materialTypes = [
+  "FABRIC",
+  "RAIL",
+  "ROD",
+  "COMPONENT",
+  "OTHER",
+] as const;
+export type MaterialType = (typeof materialTypes)[number];
+
+export const permissionResources = [
+  "dashboard",
+  "pcp",
+  "orders",
+  "customers",
+  "products",
+  "materials",
+  "reports",
+  "imports",
+  "users",
+  "roles",
+  "settings",
+  "audit",
+] as const;
+export const permissionActions = [
+  "view",
+  "create",
+  "edit",
+  "archive",
+  "change_production",
+  "bill",
+  "export",
+  "admin",
+] as const;
+export type PermissionResource = (typeof permissionResources)[number];
+export type PermissionAction = (typeof permissionActions)[number];
+export type PermissionKey = `${PermissionResource}:${PermissionAction}`;
+
+export const listQuerySchema = z.object({
+  page: z.coerce.number().int().positive().default(1),
+  pageSize: z.coerce
+    .number()
+    .int()
+    .refine((value) => [10, 20, 30, 50, 100].includes(value))
+    .default(10),
+  search: z.string().trim().optional(),
+  sortKey: z.string().trim().optional(),
+  sortDirection: z.enum(["asc", "desc"]).default("asc"),
+  status: z.string().trim().optional(),
+  category: z.enum(productCategories).optional(),
+});
+export type ListQuery = z.infer<typeof listQuerySchema>;
+export type ListResult<T> = {
+  items: T[];
+  total: number;
+  page: number;
+  pageSize: number;
+};
+
+export const customerSchema = z.object({
+  name: z.string().trim().min(2).max(160),
+  tradeName: z.string().trim().max(160).optional().or(z.literal("")),
+  code: z.string().trim().max(40).optional().or(z.literal("")),
+  notes: z.string().trim().max(2000).optional().or(z.literal("")),
+  active: z.boolean().default(true),
+});
+export const productSchema = z.object({
+  sku: z.string().trim().min(1).max(60),
+  description: z.string().trim().min(2).max(240),
+  category: z.enum(productCategories),
+  unit: z.string().trim().min(1).max(20).default("UN"),
+  defaultLeadDays: z.coerce.number().int().positive().optional(),
+  notes: z.string().trim().max(2000).optional().or(z.literal("")),
+  active: z.boolean().default(true),
+});
+export const materialSchema = z.object({
+  code: z.string().trim().min(1).max(60),
+  description: z.string().trim().min(2).max(240),
+  type: z.enum(materialTypes),
+  unit: z.string().trim().min(1).max(20),
+  notes: z.string().trim().max(2000).optional().or(z.literal("")),
+  active: z.boolean().default(true),
+});
+export const orderSchema = z.object({
+  number: z.string().trim().min(1).max(80),
+  customerId: z.string().uuid(),
+  releaseDate: z.coerce.date(),
+  dueDate: z.coerce.date(),
+  notes: z.string().trim().max(4000).optional().or(z.literal("")),
+  items: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        quantity: z.coerce.number().positive(),
+        unitValue: z.coerce.number().nonnegative(),
+        dueDate: z.coerce.date().optional(),
+        outsourced: z.boolean().default(false),
+        notes: z.string().trim().max(2000).optional().or(z.literal("")),
+        materials: z
+          .array(
+            z.object({
+              materialId: z.string().uuid(),
+              quantity: z.coerce.number().positive(),
+              unit: z.string().min(1),
+            }),
+          )
+          .default([]),
+      }),
+    )
+    .min(1),
+});
+export const loginSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(8),
+});
+export const statusLabels: Record<OperationalStatus, string> = {
+  WAITING: "Aguardando",
+  RELEASED: "Liberado",
+  IN_PRODUCTION: "Em produção",
+  OUTSOURCED: "Terceirizado",
+  COMPLETED: "Concluído",
+  CANCELED: "Cancelado",
+};

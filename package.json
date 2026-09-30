@@ -1,0 +1,20 @@
+{
+  "name": "expertex",
+  "version": "1.0.0",
+  "private": true,
+  "packageManager": "pnpm@10.17.1",
+  "scripts": {
+    "dev": "pnpm --parallel --filter @expertex/api --filter @expertex/web dev",
+    "build": "pnpm -r build",
+    "lint": "pnpm -r lint",
+    "typecheck": "pnpm -r typecheck",
+    "test": "pnpm -r test",
+    "format": "prettier --write .",
+    "db:generate": "pnpm --filter @expertex/api prisma:generate",
+    "db:migrate": "pnpm --filter @expertex/api prisma:migrate",
+    "db:seed": "pnpm --filter @expertex/api prisma:seed"
+  },
+  "devDependencies": {
+    "prettier": "^3.6.2"
+  }
+}

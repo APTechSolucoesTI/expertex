@@ -1,0 +1,15 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+
+onlyBuiltDependencies:
+  - "@nestjs/core"
+  - "@prisma/client"
+  - "@prisma/engines"
+  - "bcrypt"
+  - "prisma"
+  - "sharp"
+  - "unrs-resolver"
+  - "@parcel/watcher"
+  - "core-js"
+  - "esbuild"

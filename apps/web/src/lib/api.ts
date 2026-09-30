@@ -1,0 +1,59 @@
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001/api/v1";
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    message: string,
+    public details?: unknown,
+  ) {
+    super(message);
+  }
+}
+export async function api<T>(
+  path: string,
+  init: RequestInit = {},
+  retry = true,
+): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...init,
+    credentials: "include",
+    headers: {
+      ...(init.body instanceof FormData
+        ? {}
+        : { "Content-Type": "application/json" }),
+      ...init.headers,
+    },
+  });
+  if (response.status === 401 && retry && !path.startsWith("/auth/")) {
+    const refreshed = await fetch(`${API_URL}/auth/refresh`, {
+      method: "POST",
+      credentials: "include",
+    });
+    if (refreshed.ok) return api<T>(path, init, false);
+  }
+  if (!response.ok) {
+    const body = await response
+      .json()
+      .catch(() => ({ message: "Não foi possível concluir a solicitação." }));
+    throw new ApiError(
+      response.status,
+      Array.isArray(body.message)
+        ? body.message.join(". ")
+        : (body.message ?? "Erro inesperado."),
+      body,
+    );
+  }
+  if (response.status === 204) return undefined as T;
+  const type = response.headers.get("content-type") ?? "";
+  return (
+    type.includes("json") ? response.json() : response.text()
+  ) as Promise<T>;
+}
+export const formatCurrency = (value: number) =>
+  new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
+    value,
+  );
+export const formatDate = (value: string | Date) =>
+  new Intl.DateTimeFormat("pt-BR").format(new Date(value));
+export const formatNumber = (value: number, maximumFractionDigits = 0) =>
+  new Intl.NumberFormat("pt-BR", { maximumFractionDigits }).format(value);

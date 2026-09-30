@@ -1,0 +1,370 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum ProductCategory {
+  CURTAIN
+  BLIND
+  HARDWARE
+}
+
+enum MaterialType {
+  FABRIC
+  RAIL
+  ROD
+  COMPONENT
+  OTHER
+}
+
+enum OperationalStatus {
+  WAITING
+  RELEASED
+  IN_PRODUCTION
+  OUTSOURCED
+  COMPLETED
+  CANCELED
+}
+
+enum ImportStatus {
+  PREVIEWED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum IssueSeverity {
+  ERROR
+  WARNING
+  INFO
+}
+
+model User {
+  id               String            @id @default(uuid()) @db.Uuid
+  name             String            @db.VarChar(160)
+  email            String            @unique @db.VarChar(255)
+  passwordHash     String            @map("password_hash")
+  active           Boolean           @default(true)
+  lastAccessAt     DateTime?         @map("last_access_at") @db.Timestamptz(3)
+  createdAt        DateTime          @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt        DateTime          @updatedAt @map("updated_at") @db.Timestamptz(3)
+  roles            UserRole[]
+  refreshTokens    RefreshToken[]
+  productionEvents ProductionEvent[]
+  auditLogs        AuditLog[]
+  createdOrders    Order[]           @relation("CreatedOrders")
+  updatedOrders    Order[]           @relation("UpdatedOrders")
+  importJobs       ImportJob[]
+
+  @@map("users")
+}
+
+model Role {
+  id          String           @id @default(uuid()) @db.Uuid
+  name        String           @unique @db.VarChar(100)
+  description String?          @db.VarChar(500)
+  system      Boolean          @default(false)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(3)
+  users       UserRole[]
+  permissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String           @id @default(uuid()) @db.Uuid
+  key         String           @unique @db.VarChar(100)
+  resource    String           @db.VarChar(50)
+  action      String           @db.VarChar(50)
+  description String?          @db.VarChar(300)
+  roles       RolePermission[]
+
+  @@unique([resource, action])
+  @@map("permissions")
+}
+
+model UserRole {
+  userId String @map("user_id") @db.Uuid
+  roleId String @map("role_id") @db.Uuid
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role   Role   @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  roleId       String     @map("role_id") @db.Uuid
+  permissionId String     @map("permission_id") @db.Uuid
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model RefreshToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  tokenHash String    @map("token_hash")
+  userId    String    @map("user_id") @db.Uuid
+  expiresAt DateTime  @map("expires_at") @db.Timestamptz(3)
+  revokedAt DateTime? @map("revoked_at") @db.Timestamptz(3)
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, expiresAt])
+  @@map("refresh_tokens")
+}
+
+model Customer {
+  id                  String   @id @default(uuid()) @db.Uuid
+  code                String?  @unique @db.VarChar(40)
+  name                String   @db.VarChar(160)
+  tradeName           String?  @map("trade_name") @db.VarChar(160)
+  notes               String?
+  active              Boolean  @default(true)
+  externalId          String?  @map("external_id") @db.VarChar(120)
+  source              String?  @db.VarChar(60)
+  integrationMetadata Json?    @map("integration_metadata")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+  orders              Order[]
+
+  @@unique([source, externalId])
+  @@index([name])
+  @@index([active])
+  @@map("customers")
+}
+
+model Product {
+  id                  String          @id @default(uuid()) @db.Uuid
+  sku                 String          @unique @db.VarChar(60)
+  description         String          @db.VarChar(240)
+  category            ProductCategory
+  unit                String          @db.VarChar(20)
+  defaultLeadDays     Int?            @map("default_lead_days")
+  notes               String?
+  active              Boolean         @default(true)
+  externalId          String?         @map("external_id") @db.VarChar(120)
+  source              String?         @db.VarChar(60)
+  integrationMetadata Json?           @map("integration_metadata")
+  createdAt           DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+  items               OrderItem[]
+
+  @@unique([source, externalId])
+  @@index([description])
+  @@index([category, active])
+  @@map("products")
+}
+
+model Material {
+  id                  String              @id @default(uuid()) @db.Uuid
+  code                String              @unique @db.VarChar(60)
+  description         String              @db.VarChar(240)
+  type                MaterialType
+  unit                String              @db.VarChar(20)
+  notes               String?
+  active              Boolean             @default(true)
+  externalId          String?             @map("external_id") @db.VarChar(120)
+  source              String?             @db.VarChar(60)
+  integrationMetadata Json?               @map("integration_metadata")
+  createdAt           DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  orderItems          OrderItemMaterial[]
+
+  @@unique([source, externalId])
+  @@index([description])
+  @@index([type, active])
+  @@map("materials")
+}
+
+model Order {
+  id                  String      @id @default(uuid()) @db.Uuid
+  number              String      @db.VarChar(80)
+  customerId          String      @map("customer_id") @db.Uuid
+  releaseDate         DateTime    @map("release_date") @db.Date
+  dueDate             DateTime    @map("due_date") @db.Date
+  notes               String?
+  source              String?     @db.VarChar(60)
+  externalId          String?     @map("external_id") @db.VarChar(120)
+  integrationMetadata Json?       @map("integration_metadata")
+  createdById         String?     @map("created_by_id") @db.Uuid
+  updatedById         String?     @map("updated_by_id") @db.Uuid
+  archivedAt          DateTime?   @map("archived_at") @db.Timestamptz(3)
+  createdAt           DateTime    @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt           DateTime    @updatedAt @map("updated_at") @db.Timestamptz(3)
+  customer            Customer    @relation(fields: [customerId], references: [id])
+  createdBy           User?       @relation("CreatedOrders", fields: [createdById], references: [id])
+  updatedBy           User?       @relation("UpdatedOrders", fields: [updatedById], references: [id])
+  items               OrderItem[]
+
+  @@unique([source, externalId])
+  @@index([number])
+  @@index([customerId, dueDate])
+  @@index([dueDate, archivedAt])
+  @@map("orders")
+}
+
+model OrderItem {
+  id              String              @id @default(uuid()) @db.Uuid
+  orderId         String              @map("order_id") @db.Uuid
+  productId       String              @map("product_id") @db.Uuid
+  quantity        Decimal             @db.Decimal(12, 3)
+  unitValue       Decimal             @map("unit_value") @db.Decimal(14, 2)
+  status          OperationalStatus   @default(RELEASED)
+  dueDate         DateTime?           @map("due_date") @db.Date
+  productionStart DateTime?           @map("production_start") @db.Timestamptz(3)
+  productionEnd   DateTime?           @map("production_end") @db.Timestamptz(3)
+  billedQuantity  Decimal             @default(0) @map("billed_quantity") @db.Decimal(12, 3)
+  outsourced      Boolean             @default(false)
+  notes           String?
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
+  order           Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product         Product             @relation(fields: [productId], references: [id])
+  materials       OrderItemMaterial[]
+  events          ProductionEvent[]
+  billingEntries  BillingEntry[]
+  outsourcing     Outsourcing?
+
+  @@index([orderId])
+  @@index([productId, status])
+  @@index([status, dueDate])
+  @@map("order_items")
+}
+
+model OrderItemMaterial {
+  orderItemId String    @map("order_item_id") @db.Uuid
+  materialId  String    @map("material_id") @db.Uuid
+  quantity    Decimal   @db.Decimal(14, 3)
+  unit        String    @db.VarChar(20)
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  material    Material  @relation(fields: [materialId], references: [id])
+
+  @@id([orderItemId, materialId])
+  @@index([materialId])
+  @@map("order_item_materials")
+}
+
+model ProductionEvent {
+  id             String             @id @default(uuid()) @db.Uuid
+  orderItemId    String             @map("order_item_id") @db.Uuid
+  previousStatus OperationalStatus? @map("previous_status")
+  newStatus      OperationalStatus  @map("new_status")
+  note           String?
+  userId         String?            @map("user_id") @db.Uuid
+  occurredAt     DateTime           @default(now()) @map("occurred_at") @db.Timestamptz(3)
+  orderItem      OrderItem          @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+  user           User?              @relation(fields: [userId], references: [id])
+
+  @@index([orderItemId, occurredAt])
+  @@map("production_events")
+}
+
+model BillingEntry {
+  id          String    @id @default(uuid()) @db.Uuid
+  orderItemId String    @map("order_item_id") @db.Uuid
+  quantity    Decimal   @db.Decimal(12, 3)
+  amount      Decimal?  @db.Decimal(14, 2)
+  billedAt    DateTime  @map("billed_at") @db.Timestamptz(3)
+  note        String?
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(3)
+  orderItem   OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([orderItemId, billedAt])
+  @@map("billing_entries")
+}
+
+model Outsourcing {
+  id             String    @id @default(uuid()) @db.Uuid
+  orderItemId    String    @unique @map("order_item_id") @db.Uuid
+  supplier       String?   @db.VarChar(160)
+  sentAt         DateTime? @map("sent_at") @db.Date
+  expectedReturn DateTime? @map("expected_return") @db.Date
+  returnedAt     DateTime? @map("returned_at") @db.Date
+  notes          String?
+  orderItem      OrderItem @relation(fields: [orderItemId], references: [id], onDelete: Cascade)
+
+  @@index([expectedReturn, returnedAt])
+  @@map("outsourcings")
+}
+
+model ProductionCapacity {
+  id        String          @id @default(uuid()) @db.Uuid
+  category  ProductCategory
+  date      DateTime        @db.Date
+  capacity  Decimal         @db.Decimal(12, 3)
+  unit      String          @db.VarChar(20)
+  createdAt DateTime        @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime        @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([category, date])
+  @@index([date])
+  @@map("production_capacities")
+}
+
+model AuditLog {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String?  @map("user_id") @db.Uuid
+  action    String   @db.VarChar(80)
+  entity    String   @db.VarChar(80)
+  entityId  String?  @map("entity_id") @db.VarChar(80)
+  oldValue  Json?    @map("old_value")
+  newValue  Json?    @map("new_value")
+  ipAddress String?  @map("ip_address") @db.VarChar(64)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  user      User?    @relation(fields: [userId], references: [id])
+
+  @@index([entity, entityId, createdAt])
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
+
+model ImportJob {
+  id           String        @id @default(uuid()) @db.Uuid
+  fileName     String        @map("file_name") @db.VarChar(255)
+  status       ImportStatus  @default(PREVIEWED)
+  totalRows    Int           @default(0) @map("total_rows")
+  importedRows Int           @default(0) @map("imported_rows")
+  sourceHash   String        @unique @map("source_hash") @db.VarChar(64)
+  preview      Json?
+  createdById  String?       @map("created_by_id") @db.Uuid
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  completedAt  DateTime?     @map("completed_at") @db.Timestamptz(3)
+  createdBy    User?         @relation(fields: [createdById], references: [id])
+  issues       ImportIssue[]
+
+  @@index([status, createdAt])
+  @@map("import_jobs")
+}
+
+model ImportIssue {
+  id        String        @id @default(uuid()) @db.Uuid
+  importId  String        @map("import_id") @db.Uuid
+  sheet     String        @db.VarChar(100)
+  rowNumber Int?          @map("row_number")
+  field     String?       @db.VarChar(100)
+  severity  IssueSeverity
+  code      String        @db.VarChar(100)
+  message   String
+  rawValue  String?       @map("raw_value")
+  createdAt DateTime      @default(now()) @map("created_at") @db.Timestamptz(3)
+  import    ImportJob     @relation(fields: [importId], references: [id], onDelete: Cascade)
+
+  @@index([importId, severity])
+  @@map("import_issues")
+}
+
+model Setting {
+  key       String   @id @db.VarChar(120)
+  value     Json
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("settings")
+}

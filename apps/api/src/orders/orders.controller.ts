@@ -1,0 +1,85 @@
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Param,
+  Patch,
+  Post,
+  Query,
+} from '@nestjs/common';
+import { OperationalStatus } from '@prisma/client';
+import {
+  listQuerySchema,
+  orderSchema,
+  operationalStatuses,
+  type ListQuery,
+} from '@expertex/shared';
+import { z } from 'zod';
+import { CurrentUser } from '../auth/current-user.decorator';
+import type { AuthUser } from '../auth/auth.types';
+import { RequirePermissions } from '../auth/permissions.decorator';
+import { ZodPipe } from '../common/zod.pipe';
+import { OrdersService } from './orders.service';
+
+const statusSchema = z.object({
+  status: z.enum(operationalStatuses),
+  note: z.string().trim().max(1000).optional(),
+});
+const billingSchema = z.object({
+  quantity: z.coerce.number().positive(),
+  amount: z.coerce.number().nonnegative().optional(),
+  note: z.string().trim().max(1000).optional(),
+});
+
+@Controller('orders')
+export class OrdersController {
+  constructor(private readonly service: OrdersService) {}
+  @Get() @RequirePermissions('orders:view') list(
+    @Query(new ZodPipe(listQuerySchema)) query: ListQuery,
+  ) {
+    return this.service.list(query);
+  }
+  @Get(':id') @RequirePermissions('orders:view') detail(
+    @Param('id') id: string,
+  ) {
+    return this.service.detail(id);
+  }
+  @Post() @RequirePermissions('orders:create') create(
+    @Body(new ZodPipe(orderSchema))
+    body: Parameters<OrdersService['create']>[0],
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.create(body, user.id);
+  }
+  @Patch('items/:id/status')
+  @RequirePermissions('orders:change_production')
+  changeStatus(
+    @Param('id') id: string,
+    @Body(new ZodPipe(statusSchema))
+    body: { status: OperationalStatus; note?: string },
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.changeStatus(id, body.status, body.note, user.id);
+  }
+  @Post('items/:id/billing') @RequirePermissions('orders:bill') bill(
+    @Param('id') id: string,
+    @Body(new ZodPipe(billingSchema))
+    body: { quantity: number; amount?: number; note?: string },
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.bill(
+      id,
+      body.quantity,
+      body.amount,
+      body.note,
+      user.id,
+    );
+  }
+  @Delete(':id') @RequirePermissions('orders:archive') archive(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.archive(id, user.id);
+  }
+}
