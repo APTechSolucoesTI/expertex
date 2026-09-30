@@ -183,7 +183,7 @@ async function main() {
   ]) {
     const saved = await prisma.productSkuFamily.upsert({
       where: { category: family.category },
-      update: { name: family.name },
+      update: {},
       create: family,
     });
     skuFamilies.set(family.category, saved.id);
@@ -210,8 +210,13 @@ async function main() {
       },
     ].map((item, index) =>
       prisma.product.upsert({
-        where: { sku: item.sku },
-        update: { skuFamilyId: skuFamilies.get(item.category) },
+        where: {
+          source_externalId: {
+            source: 'seed',
+            externalId: `product-${index + 1}`,
+          },
+        },
+        update: {},
         create: {
           ...item,
           skuFamilyId: skuFamilies.get(item.category),
@@ -227,9 +232,10 @@ async function main() {
       where: { skuFamilyId: familyId },
       _max: { skuSequence: true },
     });
-    await prisma.productSkuFamily.update({
-      where: { id: familyId },
-      data: { nextSequence: (aggregate._max.skuSequence ?? 0) + 1 },
+    const nextSequence = (aggregate._max.skuSequence ?? 0) + 1;
+    await prisma.productSkuFamily.updateMany({
+      where: { id: familyId, nextSequence: { lt: nextSequence } },
+      data: { nextSequence },
     });
   }
   await Promise.all(
@@ -254,7 +260,12 @@ async function main() {
       },
     ].map((item, index) =>
       prisma.material.upsert({
-        where: { code: item.code },
+        where: {
+          source_externalId: {
+            source: 'seed',
+            externalId: `material-${index + 1}`,
+          },
+        },
         update: {},
         create: {
           ...item,

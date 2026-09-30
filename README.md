@@ -18,7 +18,7 @@ Sistema web full-stack para controlar pedidos, produção, prazos, materiais, fa
 4. Em desenvolvimento local, execute `docker compose -f docker-compose.yml -f docker-compose.local.yml up -d --build`.
 5. Acesse `http://localhost:3000`; a API responde em `http://localhost:3001/api/v1`.
 
-O container da API aplica migrations e executa o seed idempotente antes de iniciar. Em produção, o Expertex usa o database independente `expertex` dentro do PostgreSQL principal `supabase-db`, acessado pela rede Docker em `supabase-db:5432`. O compose não cria nem gerencia o PostgreSQL principal e não publica portas no host; `docker-compose.local.yml` publica somente web e API para desenvolvimento.
+O container da API aplica migrations antes de iniciar. O seed é uma etapa explícita de provisionamento inicial (`pnpm db:seed`), não executada em cada reinício: assim, alterações feitas por usuários em códigos, famílias e permissões não são regravadas durante um deploy. Em produção, o Expertex usa o database independente `expertex` dentro do PostgreSQL principal `supabase-db`, acessado pela rede Docker em `supabase-db:5432`. O compose não cria nem gerencia o PostgreSQL principal e não publica portas no host; `docker-compose.local.yml` publica somente web e API para desenvolvimento.
 
 Para uma execução local fora da rede Docker do servidor, ajuste `DATABASE_URL` para um PostgreSQL acessível pela máquina. No servidor, o acesso direto publicado ao PostgreSQL é pela porta `5433`; a porta `5432` do host pertence ao pooler e não deve ser usada como conexão direta.
 

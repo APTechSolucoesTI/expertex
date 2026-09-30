@@ -19,4 +19,4 @@ COPY --from=build /app/packages/shared ./packages/shared
 COPY --from=build /app/apps/api ./apps/api
 WORKDIR /app/apps/api
 EXPOSE 3001
-CMD ["sh", "-c", "pnpm prisma:migrate && pnpm prisma:seed && node dist/src/main.js"]
+CMD ["sh", "-c", "pnpm prisma:migrate && node dist/src/main.js"]
