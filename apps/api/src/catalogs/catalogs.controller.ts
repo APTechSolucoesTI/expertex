@@ -72,12 +72,12 @@ export class CatalogsController {
     return this.service.thirdPartyOptions(search?.trim().slice(0, 80));
   }
   @Get('third-parties')
-  @RequirePermissions('settings:view')
+  @RequirePermissions('third_parties:view')
   thirdParties(@Query(new ZodPipe(listQuerySchema)) query: ListQuery) {
     return this.service.thirdParties(query);
   }
   @Post('third-parties')
-  @RequirePermissions('settings:edit')
+  @RequirePermissions('third_parties:create')
   createThirdParty(
     @Body(new ZodPipe(thirdPartySchema)) body: z.infer<typeof thirdPartySchema>,
     @CurrentUser() user: AuthUser,
@@ -85,7 +85,7 @@ export class CatalogsController {
     return this.service.createThirdParty(body, user.id);
   }
   @Patch('third-parties/:id')
-  @RequirePermissions('settings:edit')
+  @RequirePermissions('third_parties:edit')
   updateThirdParty(
     @Param('id') id: string,
     @Body(new ZodPipe(thirdPartySchema.partial()))

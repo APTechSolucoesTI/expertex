@@ -32,6 +32,7 @@ const resourceLabels: Record<string, string> = {
   pcp: "PCP administrativo",
   orders: "Ordens de produção",
   customers: "Clientes",
+  third_parties: "Terceiros",
   products: "Produtos",
   materials: "Materiais",
   reports: "Relatórios",

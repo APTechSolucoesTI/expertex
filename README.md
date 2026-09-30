@@ -52,6 +52,8 @@ Ordens concluídas podem gerar um PDF institucional. Dashboard, analítico e rel
 
 Clientes recebem códigos sequenciais imutáveis `C0001`, `C0002`…; terceiros recebem `T0001`, `T0002`…. O código é atribuído pelo PostgreSQL, não pelo formulário. A migration `202609300003_party_codes_and_third_parties` conserva os códigos antigos de clientes em `legacy_code`, importa fornecedores textuais já vinculados a terceirizações e associa os registros ao novo cadastro. Para terceirizar um item novo ou movê-lo para a etapa terceirizada, selecione um terceiro ativo.
 
+O cadastro de terceiros fica em **Cadastros → Terceiros** e possui permissões próprias (`third_parties:view/create/edit`), concedidas inicialmente conforme o acesso já existente a ordens e clientes. As visões de O.P. e PCP mostram separadamente o andamento da produção e a situação do prazo; atrasos são exibidos em dias úteis.
+
 ## Importação da planilha
 
 Use `/importacoes` para fazer upload do XLSX, revisar problemas e confirmar a importação transacional. O script abaixo executa apenas a pré-validação por linha de comando:

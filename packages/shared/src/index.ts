@@ -27,6 +27,7 @@ export const permissionResources = [
   "pcp",
   "orders",
   "customers",
+  "third_parties",
   "products",
   "materials",
   "reports",
@@ -113,27 +114,29 @@ export const orderSchema = z.object({
   notes: z.string().trim().max(4000).optional().or(z.literal("")),
   items: z
     .array(
-      z.object({
-        productId: z.string().uuid(),
-        quantity: z.coerce.number().positive(),
-        unitValue: z.coerce.number().nonnegative().default(0),
-        dueDate: z.coerce.date().optional(),
-        outsourced: z.boolean().default(false),
-        thirdPartyId: z.string().uuid().optional().or(z.literal("")),
-        notes: z.string().trim().max(2000).optional().or(z.literal("")),
-        materials: z
-          .array(
-            z.object({
-              materialId: z.string().uuid(),
-              quantity: z.coerce.number().positive(),
-              unit: z.string().min(1),
-            }),
-          )
-          .default([]),
-      }).refine((item) => !item.outsourced || Boolean(item.thirdPartyId), {
-        path: ["thirdPartyId"],
-        message: "Selecione o terceiro responsável.",
-      }),
+      z
+        .object({
+          productId: z.string().uuid(),
+          quantity: z.coerce.number().positive(),
+          unitValue: z.coerce.number().nonnegative().default(0),
+          dueDate: z.coerce.date().optional(),
+          outsourced: z.boolean().default(false),
+          thirdPartyId: z.string().uuid().optional().or(z.literal("")),
+          notes: z.string().trim().max(2000).optional().or(z.literal("")),
+          materials: z
+            .array(
+              z.object({
+                materialId: z.string().uuid(),
+                quantity: z.coerce.number().positive(),
+                unit: z.string().min(1),
+              }),
+            )
+            .default([]),
+        })
+        .refine((item) => !item.outsourced || Boolean(item.thirdPartyId), {
+          path: ["thirdPartyId"],
+          message: "Selecione o terceiro responsável.",
+        }),
     )
     .min(1),
 });

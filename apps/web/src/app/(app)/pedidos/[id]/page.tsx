@@ -24,6 +24,7 @@ import { api, formatCurrency, formatDate, formatNumber } from "@/lib/api";
 import { generateOrderPdf } from "@/lib/order-pdf";
 import type { Order, OrderItem, User } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
+import { ItemStatusSummary } from "@/components/order-status";
 import { DataState, LoadingState } from "@/components/data-state";
 import { StatusBadge } from "@/components/status-badge";
 import { ThirdPartyPicker } from "@/components/third-party-picker";
@@ -44,7 +45,7 @@ import { Textarea } from "@/components/ui/textarea";
 export default function OrderDetailPage() {
   const { id } = useParams<{ id: string }>();
   const searchParams = useSearchParams();
-  const fromPcp = searchParams.get("origem") === "pcp";
+  const requestedFromPcp = searchParams.get("origem") === "pcp";
   const qc = useQueryClient();
   const query = useQuery({
     queryKey: ["order", id],
@@ -54,6 +55,9 @@ export default function OrderDetailPage() {
     queryKey: ["me"],
     queryFn: () => api<User>("/auth/me"),
   });
+  const fromPcp =
+    requestedFromPcp &&
+    (userQuery.data?.permissions.includes("pcp:view") ?? false);
   const [billing, setBilling] = useState<OrderItem | null>(null);
   const [pricing, setPricing] = useState<OrderItem | null>(null);
   const [unitValue, setUnitValue] = useState("");
@@ -777,8 +781,7 @@ function ItemCard({
             {formatDate(item.dueDate)}
           </p>
         </div>
-        <StatusBadge status={item.deadlineStatus} />
-        <StatusBadge status={item.status} />
+        <ItemStatusSummary item={item} />
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
         {action && canChangeProduction && (

@@ -16,6 +16,7 @@ export type OrderItem = {
   productionEnd?: string;
   outsourced: boolean;
   deadlineStatus: string;
+  delayBusinessDays: number;
   billingStatus: string | null;
   product: { id: string; sku: string; description: string; category: string };
   materials: Array<{

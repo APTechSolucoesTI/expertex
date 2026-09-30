@@ -12,6 +12,8 @@ import {
   billingStatus,
   businessDaysBetween,
   deadlineStatus,
+  delayBusinessDays,
+  dateOnlyInLocalTime,
 } from '../common/business-rules';
 
 type OrderInput = {
@@ -445,28 +447,43 @@ export class OrdersService {
   private decorate<
     T extends Prisma.OrderGetPayload<{ include: typeof detailInclude }>,
   >(order: T, canViewFinancial: boolean) {
-    const items = order.items.map((item) => ({
-      ...item,
-      quantity: Number(item.quantity),
-      unitValue: Number(item.unitValue),
-      billedQuantity: Number(item.billedQuantity),
-      deadlineStatus: deadlineStatus(
-        item.dueDate ?? order.dueDate,
-        item.productionEnd,
-      ),
-      businessDays: businessDaysBetween(
-        order.releaseDate,
-        item.dueDate ?? order.dueDate,
-      ),
-      billingStatus: billingStatus(
-        Number(item.quantity),
-        Number(item.billedQuantity),
-      ),
-      materials: item.materials.map((link) => ({
-        ...link,
-        quantity: Number(link.quantity),
-      })),
-    }));
+    const now = new Date();
+    const items = order.items.map((item) => {
+      const dueDate = dateOnlyInLocalTime(item.dueDate ?? order.dueDate);
+      const completedAt =
+        item.status === 'COMPLETED'
+          ? (item.productionEnd ??
+            item.events.find((event) => event.newStatus === 'COMPLETED')
+              ?.occurredAt ??
+            item.updatedAt)
+          : null;
+      return {
+        ...item,
+        quantity: Number(item.quantity),
+        unitValue: Number(item.unitValue),
+        billedQuantity: Number(item.billedQuantity),
+        deadlineStatus:
+          item.status === 'CANCELED'
+            ? 'CANCELED'
+            : deadlineStatus(dueDate, completedAt, now),
+        delayBusinessDays:
+          item.status === 'CANCELED'
+            ? 0
+            : delayBusinessDays(dueDate, completedAt, now),
+        businessDays: businessDaysBetween(
+          dateOnlyInLocalTime(order.releaseDate),
+          dueDate,
+        ),
+        billingStatus: billingStatus(
+          Number(item.quantity),
+          Number(item.billedQuantity),
+        ),
+        materials: item.materials.map((link) => ({
+          ...link,
+          quantity: Number(link.quantity),
+        })),
+      };
+    });
     const totalValue = items.reduce(
       (sum, item) => sum + item.quantity * item.unitValue,
       0,

@@ -43,6 +43,52 @@ import { Textarea } from "@/components/ui/textarea";
 type ThirdPartyForm = z.infer<typeof thirdPartySchema>;
 type ThirdParty = ThirdPartyForm & { id: string; code: string };
 
+function ThirdPartyPagination({
+  page,
+  total,
+  onPageChange,
+  className,
+}: {
+  page: number;
+  total: number;
+  onPageChange: (page: number) => void;
+  className: string;
+}) {
+  return (
+    <nav
+      aria-label="Paginação dos terceiros"
+      className={`${className} flex items-center justify-between gap-2 text-xs text-muted-foreground`}
+    >
+      <span>
+        {(page - 1) * 10 + 1}–{Math.min(page * 10, total)} de {total}
+      </span>
+      <div className="flex items-center gap-1">
+        <Button
+          size="icon"
+          variant="outline"
+          aria-label="Página anterior"
+          disabled={page === 1}
+          onClick={() => onPageChange(page - 1)}
+        >
+          <ChevronLeft className="size-4" />
+        </Button>
+        <span className="px-2">
+          Página {page} de {Math.ceil(total / 10)}
+        </span>
+        <Button
+          size="icon"
+          variant="outline"
+          aria-label="Próxima página"
+          disabled={page * 10 >= total}
+          onClick={() => onPageChange(page + 1)}
+        >
+          <ChevronRight className="size-4" />
+        </Button>
+      </div>
+    </nav>
+  );
+}
+
 const defaults: ThirdPartyForm = {
   name: "",
   legalName: "",
@@ -65,13 +111,19 @@ export function ThirdPartiesCard() {
     queryKey: ["me"],
     queryFn: () => api<User>("/auth/me"),
   });
-  const canEdit = user.data?.permissions.includes("settings:edit") ?? false;
+  const canView =
+    user.data?.permissions.includes("third_parties:view") ?? false;
+  const canCreate =
+    user.data?.permissions.includes("third_parties:create") ?? false;
+  const canEdit =
+    user.data?.permissions.includes("third_parties:edit") ?? false;
   const list = useQuery({
     queryKey: ["third-parties", page, deferredSearch],
     queryFn: () =>
       api<ListResult<ThirdParty>>(
         `/third-parties?page=${page}&pageSize=10&search=${encodeURIComponent(deferredSearch)}`,
       ),
+    enabled: canView,
   });
   useEffect(() => setPage(1), [deferredSearch]);
   const form = useForm<ThirdPartyForm>({
@@ -114,6 +166,16 @@ export function ThirdPartiesCard() {
     setOpen(true);
   };
 
+  if (user.isLoading) return <LoadingState rows={5} />;
+  if (user.isError)
+    return (
+      <DataState
+        type="error"
+        action={{ label: "Tentar novamente", onClick: () => user.refetch() }}
+      />
+    );
+  if (!canView) return <DataState type="forbidden" />;
+
   return (
     <>
       <Card className="mb-5 shadow-card">
@@ -127,7 +189,7 @@ export function ThirdPartiesCard() {
               atribuído pelo banco.
             </CardDescription>
           </div>
-          {canEdit && (
+          {canCreate && (
             <Button size="sm" onClick={() => showForm(null)}>
               <Plus className="size-4" /> Novo terceiro
             </Button>
@@ -144,6 +206,14 @@ export function ThirdPartiesCard() {
               className="pl-9"
             />
           </div>
+          {!!list.data?.total && (
+            <ThirdPartyPagination
+              page={page}
+              total={list.data.total}
+              onPageChange={setPage}
+              className="mb-3"
+            />
+          )}
           {list.isLoading ? (
             <LoadingState rows={3} />
           ) : list.isError ? (
@@ -219,38 +289,12 @@ export function ThirdPartiesCard() {
             </div>
           )}
           {!!list.data?.total && (
-            <nav
-              aria-label="Paginação dos terceiros"
-              className="mt-3 flex items-center justify-between text-xs text-muted-foreground"
-            >
-              <span>
-                {(page - 1) * 10 + 1}–{Math.min(page * 10, list.data.total)} de{" "}
-                {list.data.total}
-              </span>
-              <div className="flex items-center gap-1">
-                <Button
-                  size="icon"
-                  variant="outline"
-                  aria-label="Página anterior"
-                  disabled={page === 1}
-                  onClick={() => setPage(page - 1)}
-                >
-                  <ChevronLeft className="size-4" />
-                </Button>
-                <span className="px-2">
-                  Página {page} de {Math.ceil(list.data.total / 10)}
-                </span>
-                <Button
-                  size="icon"
-                  variant="outline"
-                  aria-label="Próxima página"
-                  disabled={page * 10 >= list.data.total}
-                  onClick={() => setPage(page + 1)}
-                >
-                  <ChevronRight className="size-4" />
-                </Button>
-              </div>
-            </nav>
+            <ThirdPartyPagination
+              page={page}
+              total={list.data.total}
+              onPageChange={setPage}
+              className="mt-3"
+            />
           )}
         </CardContent>
       </Card>

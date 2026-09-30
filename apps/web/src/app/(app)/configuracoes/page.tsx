@@ -16,7 +16,6 @@ import { toast } from "sonner";
 import { api, formatDate, formatNumber } from "@/lib/api";
 import { PageHeader } from "@/components/page-header";
 import { LoadingState } from "@/components/data-state";
-import { ThirdPartiesCard } from "@/components/third-parties-card";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -127,7 +126,6 @@ export default function SettingsPage() {
         icon={Settings}
       />
       <SkuFamiliesCard />
-      <ThirdPartiesCard />
       <div className="grid gap-5 xl:grid-cols-[1.2fr_.8fr]">
         <Card className="shadow-card">
           <CardHeader>

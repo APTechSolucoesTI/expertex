@@ -22,6 +22,7 @@ import {
   ShieldCheck,
   Users,
   UsersRound,
+  Truck,
   Wrench,
 } from "lucide-react";
 import { api } from "@/lib/api";
@@ -58,6 +59,12 @@ const navigation = [
     label: "Clientes",
     icon: UsersRound,
     permission: "customers:view",
+  },
+  {
+    href: "/terceiros",
+    label: "Terceiros",
+    icon: Truck,
+    permission: "third_parties:view",
   },
   {
     href: "/produtos",
@@ -117,6 +124,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [mobile, setMobile] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
+  const [fromPcpDetail, setFromPcpDetail] = useState(false);
+  useEffect(() => {
+    setFromPcpDetail(
+      /^\/pedidos\/[^/]+$/.test(pathname) &&
+        new URLSearchParams(window.location.search).get("origem") === "pcp",
+    );
+  }, [pathname]);
   const userQuery = useQuery({
     queryKey: ["me"],
     queryFn: () => api<User>("/auth/me"),
@@ -183,30 +197,30 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
       >
         <Navigation
-          pathname={pathname}
+          pathname={
+            fromPcpDetail &&
+            userQuery.data.permissions.includes("pcp:view") &&
+            /^\/pedidos\/[^/]+$/.test(pathname)
+              ? "/pcp"
+              : pathname
+          }
           user={userQuery.data}
           collapsed={collapsed}
           onNavigate={() => setMobile(false)}
+          onToggleCollapse={() => setCollapsed((value) => !value)}
         />
-        <Button
-          variant="ghost"
-          size="icon"
-          className="absolute -right-3 top-[68px] z-10 size-7 rounded-full border bg-sidebar shadow-sm"
-          onClick={() => setCollapsed(!collapsed)}
-          aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
-        >
-          {collapsed ? (
-            <PanelLeftOpen className="size-4" />
-          ) : (
-            <PanelLeftClose className="size-4" />
-          )}
-        </Button>
       </aside>
       <Sheet open={mobile} onOpenChange={setMobile}>
         <SheetContent side="left" className="w-72 p-0">
           <SheetTitle className="sr-only">Navegação principal</SheetTitle>
           <Navigation
-            pathname={pathname}
+            pathname={
+              fromPcpDetail &&
+              userQuery.data.permissions.includes("pcp:view") &&
+              /^\/pedidos\/[^/]+$/.test(pathname)
+                ? "/pcp"
+                : pathname
+            }
             user={userQuery.data}
             collapsed={false}
             onNavigate={() => setMobile(false)}
@@ -258,18 +272,21 @@ function Navigation({
   user,
   collapsed,
   onNavigate,
+  onToggleCollapse,
 }: {
   pathname: string;
   user: User;
   collapsed: boolean;
   onNavigate: () => void;
+  onToggleCollapse?: () => void;
 }) {
   return (
     <>
       <div
         className={cn(
-          "flex h-24 shrink-0 items-center justify-center overflow-hidden border-b bg-sidebar px-3",
-          collapsed && "px-2",
+          "relative flex shrink-0 flex-col items-center overflow-hidden border-b bg-sidebar px-3",
+          onToggleCollapse ? "h-28" : "h-24 justify-center",
+          collapsed ? "pt-2" : "pt-1",
         )}
       >
         {collapsed ? (
@@ -288,8 +305,27 @@ function Navigation({
             width={176}
             height={98}
             priority
-            className="h-20 w-auto max-w-full object-contain"
+            className="h-[76px] w-auto max-w-full object-contain"
           />
+        )}
+        {onToggleCollapse && (
+          <Button
+            variant="ghost"
+            size="icon"
+            className={cn(
+              "absolute bottom-2 size-8 rounded-md text-sidebar-foreground hover:bg-muted",
+              collapsed ? "left-1/2 -translate-x-1/2" : "right-3",
+            )}
+            onClick={onToggleCollapse}
+            aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
+            title={collapsed ? "Expandir menu" : "Recolher menu"}
+          >
+            {collapsed ? (
+              <PanelLeftOpen className="size-4" />
+            ) : (
+              <PanelLeftClose className="size-4" />
+            )}
+          </Button>
         )}
       </div>
       <nav

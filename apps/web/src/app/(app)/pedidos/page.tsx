@@ -35,7 +35,10 @@ import {
   type ComboboxOption,
 } from "@/components/multi-combobox";
 import { PageHeader } from "@/components/page-header";
-import { StatusBadge } from "@/components/status-badge";
+import {
+  ItemStatusSummary,
+  OrderStatusSummary,
+} from "@/components/order-status";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -50,12 +53,13 @@ const lanes = [
   ["IN_PRODUCTION", "Em produção"],
   ["OUTSOURCED", "Terceirizado"],
   ["COMPLETED", "Concluído"],
+  ["CANCELED", "Cancelado"],
 ] as const;
 
-const statusOptions: ComboboxOption[] = [
-  ...lanes.map(([value, label]) => ({ value, label })),
-  { value: "CANCELED", label: "Cancelado" },
-];
+const statusOptions: ComboboxOption[] = lanes.map(([value, label]) => ({
+  value,
+  label,
+}));
 
 export default function OrdersPage() {
   const [tab, setTab] = useState("kanban");
@@ -302,7 +306,7 @@ function ProductionKanban({ orders }: { orders: Order[] }) {
     );
   return (
     <div className="overflow-x-auto pb-4">
-      <div className="grid min-w-max grid-cols-5 gap-3">
+      <div className="grid min-w-max grid-cols-6 gap-3">
         {lanes.map(([status, label]) => {
           const laneItems = items.filter((row) => row.item.status === status);
           return (
@@ -329,7 +333,6 @@ function ProductionKanban({ orders }: { orders: Order[] }) {
                       <span className="font-mono text-xs font-bold text-primary">
                         OS #{order.number}
                       </span>
-                      <StatusBadge status={item.deadlineStatus} />
                     </div>
                     <p className="mt-2 truncate text-xs font-semibold">
                       {order.customer.name}
@@ -337,6 +340,9 @@ function ProductionKanban({ orders }: { orders: Order[] }) {
                     <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
                       {item.product.description}
                     </p>
+                    <div className="mt-3">
+                      <ItemStatusSummary item={item} compact />
+                    </div>
                     <div className="mt-3 flex items-center justify-between border-t pt-2 text-[11px]">
                       <span>{formatNumber(item.quantity, 1)} itens</span>
                       <span className="tabular">
@@ -375,7 +381,7 @@ function ProductionList({ orders }: { orders: Order[] }) {
           <Link
             key={order.id}
             href={`/pedidos/${order.id}`}
-            className="grid gap-3 p-3 transition hover:bg-muted/50 sm:grid-cols-[90px_1fr_120px_120px_100px] sm:items-center"
+            className="grid gap-3 p-3 transition hover:bg-muted/50 lg:grid-cols-[88px_minmax(170px,1fr)_minmax(230px,1.5fr)_92px_90px] lg:items-center"
           >
             <span className="font-mono text-xs font-bold text-primary">
               #{order.number}
@@ -388,7 +394,7 @@ function ProductionList({ orders }: { orders: Order[] }) {
                 {order.items.map((item) => item.product.description).join(", ")}
               </p>
             </div>
-            <StatusBadge status={order.operationalStatus} />
+            <OrderStatusSummary order={order} />
             <span className="text-xs tabular">{formatDate(order.dueDate)}</span>
             <span className="text-right text-xs font-semibold tabular">
               {formatNumber(order.totalQuantity, 1)} itens
@@ -568,7 +574,9 @@ function CalendarEntry({ order, item }: { order: Order; item: OrderItem }) {
         <span className="font-mono text-[10px] font-bold text-primary">
           #{order.number}
         </span>
-        <StatusBadge status={item.status} />
+      </div>
+      <div className="mt-1.5">
+        <ItemStatusSummary item={item} compact />
       </div>
       <p className="mt-1 truncate text-[10px] font-medium">
         {order.customer.name}

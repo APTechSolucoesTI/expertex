@@ -1,6 +1,8 @@
 import type { OperationalStatus } from '@expertex/shared';
 const atMidnight = (date: Date) =>
   new Date(date.getFullYear(), date.getMonth(), date.getDate());
+export const dateOnlyInLocalTime = (date: Date) =>
+  new Date(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
 export function businessDaysBetween(start: Date, end: Date): number {
   const direction = start <= end ? 1 : -1;
   const cursor = atMidnight(start);
@@ -27,6 +29,13 @@ export function deadlineStatus(
         : 'COMPLETED_LATE';
   if (delta > 0) return 'OVERDUE';
   return businessDaysBetween(now, dueDate) <= 2 ? 'DUE_SOON' : 'ON_TIME';
+}
+export function delayBusinessDays(
+  dueDate: Date,
+  completedAt?: Date | null,
+  now = new Date(),
+) {
+  return Math.max(0, businessDaysBetween(dueDate, completedAt ?? now));
 }
 export function billingStatus(quantity: number, billed: number) {
   return billed <= 0 ? 'PENDING' : billed < quantity ? 'PARTIAL' : 'BILLED';

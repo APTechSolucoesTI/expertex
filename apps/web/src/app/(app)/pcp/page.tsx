@@ -38,7 +38,10 @@ import {
   type ComboboxOption,
 } from "@/components/multi-combobox";
 import { PageHeader } from "@/components/page-header";
-import { StatusBadge } from "@/components/status-badge";
+import {
+  ItemStatusSummary,
+  OrderStatusSummary,
+} from "@/components/order-status";
 import { ThirdPartyPicker } from "@/components/third-party-picker";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -62,11 +65,12 @@ const lanes = [
   ["IN_PRODUCTION", "Em produção"],
   ["OUTSOURCED", "Terceirizado"],
   ["COMPLETED", "Concluído"],
+  ["CANCELED", "Cancelado"],
 ] as const;
-const statusOptions: ComboboxOption[] = [
-  ...lanes.map(([value, label]) => ({ value, label })),
-  { value: "CANCELED", label: "Cancelado" },
-];
+const statusOptions: ComboboxOption[] = lanes.map(([value, label]) => ({
+  value,
+  label,
+}));
 
 export default function PcpPage() {
   const qc = useQueryClient();
@@ -468,7 +472,7 @@ function PcpList({
         {orders.map((order) => (
           <div
             key={order.id}
-            className="grid gap-3 p-3 hover:bg-muted/50 lg:grid-cols-[90px_1fr_120px_120px_130px_100px] lg:items-center"
+            className="grid gap-3 p-3 hover:bg-muted/50 lg:grid-cols-[88px_minmax(170px,1fr)_minmax(230px,1.5fr)_92px_110px_80px] lg:items-center"
           >
             <Link
               href={`/pedidos/${order.id}?origem=pcp`}
@@ -484,7 +488,7 @@ function PcpList({
                 {order.items.map((item) => item.product.description).join(", ")}
               </p>
             </div>
-            <StatusBadge status={order.operationalStatus} />
+            <OrderStatusSummary order={order} />
             <span className="text-xs tabular">{formatDate(order.dueDate)}</span>
             <span className="text-right text-xs font-semibold tabular">
               {order.financialAccess
@@ -553,7 +557,7 @@ function Kanban({
   };
   return (
     <div className="overflow-x-auto pb-4">
-      <div className="grid min-w-max grid-cols-5 gap-3">
+      <div className="grid min-w-max grid-cols-6 gap-3">
         {lanes.map(([status, label]) => {
           const laneItems = items.filter((row) => row.item.status === status);
           const accepts = dragging
@@ -630,11 +634,11 @@ function Kanban({
                     <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
                       {item.product.description}
                     </p>
-                    <div className="mt-3 flex items-center justify-between">
-                      <StatusBadge status={item.deadlineStatus} />
-                      <span className="text-[11px] tabular">
-                        {formatDate(item.dueDate)}
-                      </span>
+                    <div className="mt-3">
+                      <ItemStatusSummary item={item} compact />
+                      <p className="mt-2 text-[11px] tabular-nums text-muted-foreground">
+                        Prazo: {formatDate(item.dueDate)}
+                      </p>
                     </div>
                     {order.financialAccess && (
                       <div className="mt-3 flex items-center justify-between border-t pt-2">
@@ -878,7 +882,9 @@ function CalendarEntry({ order, item }: { order: Order; item: OrderItem }) {
         <span className="font-mono text-[10px] font-bold text-primary">
           #{order.number}
         </span>
-        <StatusBadge status={item.status} />
+      </div>
+      <div className="mt-1.5">
+        <ItemStatusSummary item={item} compact />
       </div>
       <p className="mt-1 truncate text-[10px] font-medium">
         {order.customer.name}

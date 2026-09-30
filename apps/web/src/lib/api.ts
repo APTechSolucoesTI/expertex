@@ -53,8 +53,15 @@ export const formatCurrency = (value: number) =>
   new Intl.NumberFormat("pt-BR", { style: "currency", currency: "BRL" }).format(
     Number.isFinite(Number(value)) ? Number(value) : 0,
   );
-export const formatDate = (value: string | Date) =>
-  new Intl.DateTimeFormat("pt-BR").format(new Date(value));
+export const formatDate = (value: string | Date) => {
+  const dateOnly =
+    typeof value === "string" &&
+    /^\d{4}-\d{2}-\d{2}(?:T00:00:00(?:\.000)?Z)?$/.test(value);
+  return new Intl.DateTimeFormat(
+    "pt-BR",
+    dateOnly ? { timeZone: "UTC" } : undefined,
+  ).format(new Date(value));
+};
 export const formatNumber = (value: number, maximumFractionDigits = 0) =>
   new Intl.NumberFormat("pt-BR", { maximumFractionDigits }).format(
     Number.isFinite(Number(value)) ? Number(value) : 0,
