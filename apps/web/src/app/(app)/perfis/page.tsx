@@ -29,8 +29,8 @@ const actionLabels: Record<string, string> = {
 };
 const resourceLabels: Record<string, string> = {
   dashboard: "Dashboard",
-  pcp: "PCP",
-  orders: "Pedidos",
+  pcp: "PCP administrativo",
+  orders: "Ordens de produção",
   customers: "Clientes",
   products: "Produtos",
   materials: "Materiais",

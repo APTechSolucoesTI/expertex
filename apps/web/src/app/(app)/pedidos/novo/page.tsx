@@ -106,7 +106,7 @@ export default function NewOrderPage() {
     <>
       <PageHeader
         title="Nova ordem de produção"
-        description="Cadastre o pedido e seus itens. Materiais podem ser associados individualmente."
+        description="Cadastre a OS operacional, seus prazos, produtos e materiais. Valores são definidos posteriormente pelo administrativo."
         action={
           <Button variant="outline" asChild>
             <Link href="/pedidos">
@@ -174,7 +174,7 @@ export default function NewOrderPage() {
           <div>
             <h2 className="text-xl font-semibold">Itens da produção</h2>
             <p className="text-sm text-muted-foreground">
-              Cada item mantém seu próprio status, prazo e faturamento.
+              Cada item mantém seu próprio status, prazo e consumo de materiais.
             </p>
           </div>
           <Button
@@ -260,7 +260,7 @@ function OrderItemForm({
         </Button>
       </CardHeader>
       <CardContent className="space-y-4">
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-5">
+        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
           <Field label="Produto">
             <Controller
               control={form.control}
@@ -287,16 +287,6 @@ function OrderItemForm({
               min="0.001"
               step="0.001"
               {...form.register(`items.${index}.quantity`, {
-                valueAsNumber: true,
-              })}
-            />
-          </Field>
-          <Field label="Valor unitário">
-            <Input
-              type="number"
-              min="0"
-              step="0.01"
-              {...form.register(`items.${index}.unitValue`, {
                 valueAsNumber: true,
               })}
             />

@@ -62,6 +62,8 @@ export const listQuerySchema = z.object({
   sortDirection: z.enum(["asc", "desc"]).default("asc"),
   status: z.string().trim().optional(),
   category: z.enum(productCategories).optional(),
+  from: z.string().date().optional(),
+  to: z.string().date().optional(),
 });
 export type ListQuery = z.infer<typeof listQuerySchema>;
 export type ListResult<T> = {
@@ -106,7 +108,7 @@ export const orderSchema = z.object({
       z.object({
         productId: z.string().uuid(),
         quantity: z.coerce.number().positive(),
-        unitValue: z.coerce.number().nonnegative(),
+        unitValue: z.coerce.number().nonnegative().default(0),
         dueDate: z.coerce.date().optional(),
         outsourced: z.boolean().default(false),
         notes: z.string().trim().max(2000).optional().or(z.literal("")),

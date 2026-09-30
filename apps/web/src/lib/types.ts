@@ -8,15 +8,15 @@ export type User = {
 export type OrderItem = {
   id: string;
   quantity: number;
-  unitValue: number;
-  billedQuantity: number;
+  unitValue: number | null;
+  billedQuantity: number | null;
   status: string;
   dueDate: string;
   productionStart?: string;
   productionEnd?: string;
   outsourced: boolean;
   deadlineStatus: string;
-  billingStatus: string;
+  billingStatus: string | null;
   product: { id: string; sku: string; description: string; category: string };
   materials: Array<{
     quantity: number;
@@ -46,9 +46,10 @@ export type Order = {
   dueDate: string;
   notes?: string;
   operationalStatus: string;
-  totalValue: number;
+  financialAccess: boolean;
+  totalValue: number | null;
   totalQuantity: number;
-  billedQuantity: number;
+  billedQuantity: number | null;
   customer: { id: string; name: string };
   items: OrderItem[];
 };

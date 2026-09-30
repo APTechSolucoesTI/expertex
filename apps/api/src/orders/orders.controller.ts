@@ -31,26 +31,35 @@ const billingSchema = z.object({
   amount: z.coerce.number().nonnegative().optional(),
   note: z.string().trim().max(1000).optional(),
 });
+const financialSchema = z.object({
+  unitValue: z.coerce.number().nonnegative(),
+});
 
 @Controller('orders')
 export class OrdersController {
   constructor(private readonly service: OrdersService) {}
   @Get() @RequirePermissions('orders:view') list(
     @Query(new ZodPipe(listQuerySchema)) query: ListQuery,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.service.list(query);
+    return this.service.list(query, user.permissions.includes('orders:bill'));
   }
   @Get(':id') @RequirePermissions('orders:view') detail(
     @Param('id') id: string,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.service.detail(id);
+    return this.service.detail(id, user.permissions.includes('orders:bill'));
   }
   @Post() @RequirePermissions('orders:create') create(
     @Body(new ZodPipe(orderSchema))
     body: Parameters<OrdersService['create']>[0],
     @CurrentUser() user: AuthUser,
   ) {
-    return this.service.create(body, user.id);
+    return this.service.create(
+      body,
+      user.id,
+      user.permissions.includes('orders:bill'),
+    );
   }
   @Patch('items/:id/status')
   @RequirePermissions('orders:change_production')
@@ -60,7 +69,22 @@ export class OrdersController {
     body: { status: OperationalStatus; note?: string },
     @CurrentUser() user: AuthUser,
   ) {
-    return this.service.changeStatus(id, body.status, body.note, user.id);
+    return this.service.changeStatus(
+      id,
+      body.status,
+      body.note,
+      user.id,
+      user.permissions.includes('orders:edit'),
+    );
+  }
+  @Patch('items/:id/financial')
+  @RequirePermissions('orders:bill')
+  updateFinancial(
+    @Param('id') id: string,
+    @Body(new ZodPipe(financialSchema)) body: { unitValue: number },
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.updateFinancial(id, body.unitValue, user.id);
   }
   @Post('items/:id/billing') @RequirePermissions('orders:bill') bill(
     @Param('id') id: string,
@@ -81,5 +105,11 @@ export class OrdersController {
     @CurrentUser() user: AuthUser,
   ) {
     return this.service.archive(id, user.id);
+  }
+  @Post(':id/cancel') @RequirePermissions('orders:edit') cancel(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.cancel(id, user.id);
   }
 }

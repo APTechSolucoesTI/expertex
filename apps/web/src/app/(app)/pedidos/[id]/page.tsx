@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft,
   Banknote,
+  Ban,
   CalendarDays,
   CheckCircle2,
   Clock3,
@@ -10,15 +11,16 @@ import {
   Loader2,
   MessageSquarePlus,
   PackageOpen,
+  PencilLine,
   Play,
   Truck,
 } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { api, formatCurrency, formatDate, formatNumber } from "@/lib/api";
-import type { Order, OrderItem } from "@/lib/types";
+import type { Order, OrderItem, User } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { DataState, LoadingState } from "@/components/data-state";
 import { StatusBadge } from "@/components/status-badge";
@@ -38,12 +40,21 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Textarea } from "@/components/ui/textarea";
 export default function OrderDetailPage() {
   const { id } = useParams<{ id: string }>();
+  const searchParams = useSearchParams();
+  const fromPcp = searchParams.get("origem") === "pcp";
   const qc = useQueryClient();
   const query = useQuery({
     queryKey: ["order", id],
     queryFn: () => api<Order>(`/orders/${id}`),
   });
+  const userQuery = useQuery({
+    queryKey: ["me"],
+    queryFn: () => api<User>("/auth/me"),
+  });
   const [billing, setBilling] = useState<OrderItem | null>(null);
+  const [pricing, setPricing] = useState<OrderItem | null>(null);
+  const [unitValue, setUnitValue] = useState("");
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [quantity, setQuantity] = useState("");
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
@@ -80,6 +91,32 @@ export default function OrderDetailPage() {
     },
     onError: (error) => toast.error(error.message),
   });
+  const financialMutation = useMutation({
+    mutationFn: () =>
+      api(`/orders/items/${pricing?.id}/financial`, {
+        method: "PATCH",
+        body: JSON.stringify({ unitValue: Number(unitValue) }),
+      }),
+    onSuccess: () => {
+      toast.success("Valor unitário atualizado.");
+      setPricing(null);
+      setUnitValue("");
+      qc.invalidateQueries({ queryKey: ["order", id] });
+      qc.invalidateQueries({ queryKey: ["pcp"] });
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  const cancelMutation = useMutation({
+    mutationFn: () => api(`/orders/${id}/cancel`, { method: "POST" }),
+    onSuccess: () => {
+      toast.success("Ordem cancelada e histórico atualizado.");
+      setCancelOpen(false);
+      qc.invalidateQueries({ queryKey: ["order", id] });
+      qc.invalidateQueries({ queryKey: ["orders"] });
+      qc.invalidateQueries({ queryKey: ["pcp"] });
+    },
+    onError: (error) => toast.error(error.message),
+  });
   if (query.isLoading) return <LoadingState rows={10} />;
   if (query.isError || !query.data)
     return (
@@ -89,21 +126,35 @@ export default function OrderDetailPage() {
       />
     );
   const order = query.data;
+  const canViewFinancial = order.financialAccess;
+  const canChangeProduction =
+    userQuery.data?.permissions.includes("orders:change_production") ?? false;
+  const canCancel =
+    userQuery.data?.permissions.includes("orders:edit") ?? false;
   return (
     <>
       <PageHeader
         title={`OS #${order.number}`}
         description={order.customer.name}
         action={
-          <Button variant="outline" asChild>
-            <Link href="/pedidos">
-              <ArrowLeft className="size-4" />
-              Voltar
-            </Link>
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            {canCancel && order.operationalStatus !== "CANCELED" && (
+              <Button variant="destructive" onClick={() => setCancelOpen(true)}>
+                <Ban className="size-4" /> Cancelar OS
+              </Button>
+            )}
+            <Button variant="outline" asChild>
+              <Link href={fromPcp ? "/pcp" : "/pedidos"}>
+                <ArrowLeft className="size-4" />
+                {fromPcp ? "Voltar ao PCP" : "Voltar"}
+              </Link>
+            </Button>
+          </div>
         }
       />
-      <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div
+        className={`mb-5 grid gap-3 sm:grid-cols-2 ${canViewFinancial ? "xl:grid-cols-5" : "xl:grid-cols-3"}`}
+      >
         <Summary
           label="Status"
           value={<StatusBadge status={order.operationalStatus} />}
@@ -119,26 +170,30 @@ export default function OrderDetailPage() {
           value={`${formatNumber(order.totalQuantity, 1)} itens`}
           icon={PackageOpen}
         />
-        <Summary
-          label="Valor"
-          value={formatCurrency(order.totalValue)}
-          icon={Banknote}
-        />
-        <Summary
-          label="Faturamento"
-          value={
-            <StatusBadge
-              status={
-                order.billedQuantity <= 0
-                  ? "PENDING"
-                  : order.billedQuantity < order.totalQuantity
-                    ? "PARTIAL"
-                    : "BILLED"
-              }
+        {canViewFinancial && (
+          <>
+            <Summary
+              label="Valor"
+              value={formatCurrency(order.totalValue ?? 0)}
+              icon={Banknote}
             />
-          }
-          icon={CheckCircle2}
-        />
+            <Summary
+              label="Faturamento"
+              value={
+                <StatusBadge
+                  status={
+                    (order.billedQuantity ?? 0) <= 0
+                      ? "PENDING"
+                      : (order.billedQuantity ?? 0) < order.totalQuantity
+                        ? "PARTIAL"
+                        : "BILLED"
+                  }
+                />
+              }
+              icon={CheckCircle2}
+            />
+          </>
+        )}
       </div>
       <Tabs defaultValue="summary">
         <TabsList className="mb-5 h-auto w-full justify-start overflow-x-auto rounded-lg border bg-card p-1">
@@ -146,7 +201,9 @@ export default function OrderDetailPage() {
           <TabsTrigger value="items">Itens</TabsTrigger>
           <TabsTrigger value="materials">Materiais</TabsTrigger>
           <TabsTrigger value="production">Produção</TabsTrigger>
-          <TabsTrigger value="billing">Faturamento</TabsTrigger>
+          {canViewFinancial && (
+            <TabsTrigger value="billing">Financeiro</TabsTrigger>
+          )}
           <TabsTrigger value="history">Histórico</TabsTrigger>
           <TabsTrigger value="notes">Observações</TabsTrigger>
         </TabsList>
@@ -165,13 +222,22 @@ export default function OrderDetailPage() {
                     onStatus={(status) =>
                       statusMutation.mutate({ item, status })
                     }
+                    canChangeProduction={canChangeProduction}
+                    canViewFinancial={canViewFinancial}
                     onBill={() => {
                       setBilling(item);
                       setQuantity(
                         String(
-                          Math.max(0, item.quantity - item.billedQuantity),
+                          Math.max(
+                            0,
+                            item.quantity - (item.billedQuantity ?? 0),
+                          ),
                         ),
                       );
+                    }}
+                    onFinancial={() => {
+                      setPricing(item);
+                      setUnitValue(String(item.unitValue ?? 0));
                     }}
                   />
                 ))}
@@ -224,8 +290,9 @@ export default function OrderDetailPage() {
                     </p>
                   </div>
                   <span className="text-sm tabular">
-                    {formatNumber(item.quantity, 1)} ×{" "}
-                    {formatCurrency(item.unitValue)}
+                    {formatNumber(item.quantity, 1)} itens
+                    {canViewFinancial &&
+                      ` × ${formatCurrency(item.unitValue ?? 0)}`}
                   </span>
                   <StatusBadge status={item.status} />
                 </div>
@@ -279,50 +346,61 @@ export default function OrderDetailPage() {
                 item={item}
                 pending={statusMutation.isPending}
                 onStatus={(status) => statusMutation.mutate({ item, status })}
+                canChangeProduction={canChangeProduction}
+                canViewFinancial={canViewFinancial}
                 onBill={() => setBilling(item)}
+                onFinancial={() => {
+                  setPricing(item);
+                  setUnitValue(String(item.unitValue ?? 0));
+                }}
               />
             ))}
           </div>
         </TabsContent>
-        <TabsContent value="billing">
-          <Card>
-            <CardContent className="divide-y p-0">
-              {order.items.map((item) => (
-                <div
-                  key={item.id}
-                  className="flex flex-wrap items-center gap-3 p-4"
-                >
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate text-sm font-semibold">
-                      {item.product.description}
-                    </p>
-                    <p className="text-xs text-muted-foreground">
-                      {formatNumber(item.billedQuantity, 1)} de{" "}
-                      {formatNumber(item.quantity, 1)} faturados
-                    </p>
-                  </div>
-                  <StatusBadge status={item.billingStatus} />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      setBilling(item);
-                      setQuantity(
-                        String(
-                          Math.max(0, item.quantity - item.billedQuantity),
-                        ),
-                      );
-                    }}
-                    disabled={item.billingStatus === "BILLED"}
+        {canViewFinancial && (
+          <TabsContent value="billing">
+            <Card>
+              <CardContent className="divide-y p-0">
+                {order.items.map((item) => (
+                  <div
+                    key={item.id}
+                    className="flex flex-wrap items-center gap-3 p-4"
                   >
-                    <Banknote className="size-4" />
-                    Registrar
-                  </Button>
-                </div>
-              ))}
-            </CardContent>
-          </Card>
-        </TabsContent>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-semibold">
+                        {item.product.description}
+                      </p>
+                      <p className="text-xs text-muted-foreground">
+                        {formatNumber(item.billedQuantity ?? 0, 1)} de{" "}
+                        {formatNumber(item.quantity, 1)} faturados
+                      </p>
+                    </div>
+                    <StatusBadge status={item.billingStatus ?? "PENDING"} />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setBilling(item);
+                        setQuantity(
+                          String(
+                            Math.max(
+                              0,
+                              item.quantity - (item.billedQuantity ?? 0),
+                            ),
+                          ),
+                        );
+                      }}
+                      disabled={item.billingStatus === "BILLED"}
+                    >
+                      <Banknote className="size-4" />
+                      Registrar
+                    </Button>
+                  </div>
+                ))}
+              </CardContent>
+            </Card>
+          </TabsContent>
+        )}
         <TabsContent value="history">
           <Card>
             <CardHeader>
@@ -453,6 +531,73 @@ export default function OrderDetailPage() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <Dialog
+        open={!!pricing}
+        onOpenChange={(open) => !open && setPricing(null)}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Definir valor do item</DialogTitle>
+            <DialogDescription>
+              {pricing?.product.description}. Essa informação fica restrita ao
+              administrativo e financeiro.
+            </DialogDescription>
+          </DialogHeader>
+          <Field label="Valor unitário">
+            <Input
+              type="number"
+              min="0"
+              step="0.01"
+              value={unitValue}
+              onChange={(event) => setUnitValue(event.target.value)}
+            />
+          </Field>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setPricing(null)}>
+              Cancelar
+            </Button>
+            <Button
+              disabled={financialMutation.isPending || unitValue === ""}
+              onClick={() => financialMutation.mutate()}
+            >
+              {financialMutation.isPending ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Banknote className="size-4" />
+              )}
+              Salvar valor
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      <Dialog open={cancelOpen} onOpenChange={setCancelOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Cancelar a OS #{order.number}?</DialogTitle>
+            <DialogDescription>
+              Todos os itens ativos serão cancelados e a ação ficará registrada
+              no histórico. A ordem não será excluída.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setCancelOpen(false)}>
+              Voltar
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={cancelMutation.isPending}
+              onClick={() => cancelMutation.mutate()}
+            >
+              {cancelMutation.isPending ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <Ban className="size-4" />
+              )}
+              Confirmar cancelamento
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }
@@ -486,11 +631,17 @@ function ItemCard({
   pending,
   onStatus,
   onBill,
+  onFinancial,
+  canChangeProduction,
+  canViewFinancial,
 }: {
   item: OrderItem;
   pending: boolean;
   onStatus: (status: string) => void;
   onBill: () => void;
+  onFinancial: () => void;
+  canChangeProduction: boolean;
+  canViewFinancial: boolean;
 }) {
   const action =
     item.status === "RELEASED"
@@ -516,7 +667,7 @@ function ItemCard({
         <StatusBadge status={item.status} />
       </div>
       <div className="mt-4 flex flex-wrap gap-2">
-        {action && (
+        {action && canChangeProduction && (
           <Button
             size="sm"
             onClick={() =>
@@ -530,26 +681,36 @@ function ItemCard({
             {action.label}
           </Button>
         )}
-        {item.status === "RELEASED" && !item.outsourced && (
-          <Button
-            size="sm"
-            variant="outline"
-            onClick={() => onStatus("OUTSOURCED")}
-            disabled={pending}
-          >
-            <Truck className="size-4" />
-            Terceirizar
-          </Button>
+        {canChangeProduction &&
+          item.status === "RELEASED" &&
+          !item.outsourced && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => onStatus("OUTSOURCED")}
+              disabled={pending}
+            >
+              <Truck className="size-4" />
+              Terceirizar
+            </Button>
+          )}
+        {canViewFinancial && (
+          <>
+            <Button size="sm" variant="outline" onClick={onFinancial}>
+              <PencilLine className="size-4" />
+              Definir valor
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={onBill}
+              disabled={item.billingStatus === "BILLED"}
+            >
+              <Banknote className="size-4" />
+              Faturar
+            </Button>
+          </>
         )}
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={onBill}
-          disabled={item.billingStatus === "BILLED"}
-        >
-          <Banknote className="size-4" />
-          Faturar
-        </Button>
       </div>
     </div>
   );

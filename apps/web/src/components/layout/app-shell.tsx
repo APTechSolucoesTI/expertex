@@ -40,10 +40,15 @@ const navigation = [
     icon: LayoutDashboard,
     permission: "dashboard:view",
   },
-  { href: "/pcp", label: "PCP", icon: Activity, permission: "pcp:view" },
+  {
+    href: "/pcp",
+    label: "PCP Administrativo",
+    icon: Activity,
+    permission: "pcp:view",
+  },
   {
     href: "/pedidos",
-    label: "Pedidos",
+    label: "Ordens de Produção",
     icon: ClipboardList,
     permission: "orders:view",
   },
