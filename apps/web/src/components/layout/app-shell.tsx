@@ -169,14 +169,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </main>
     );
-  const nav = (
-    <Navigation
-      pathname={pathname}
-      user={userQuery.data}
-      collapsed={collapsed}
-      onNavigate={() => setMobile(false)}
-    />
-  );
   return (
     <div className="min-h-dvh bg-background">
       <aside
@@ -185,11 +177,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           collapsed ? "w-[72px]" : "w-64",
         )}
       >
-        {nav}
+        <Navigation
+          pathname={pathname}
+          user={userQuery.data}
+          collapsed={collapsed}
+          onNavigate={() => setMobile(false)}
+        />
         <Button
           variant="ghost"
           size="icon"
-          className="absolute -right-4 top-20 size-8 rounded-full border bg-card shadow-card"
+          className={cn(
+            "absolute z-10 size-7 rounded-md border bg-sidebar shadow-sm",
+            collapsed
+              ? "left-1/2 top-[66px] -translate-x-1/2"
+              : "right-2 top-[66px]",
+          )}
           onClick={() => setCollapsed(!collapsed)}
           aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
         >
@@ -203,7 +205,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <Sheet open={mobile} onOpenChange={setMobile}>
         <SheetContent side="left" className="w-72 p-0">
           <SheetTitle className="sr-only">Navegação principal</SheetTitle>
-          {nav}
+          <Navigation
+            pathname={pathname}
+            user={userQuery.data}
+            collapsed={false}
+            onNavigate={() => setMobile(false)}
+          />
         </SheetContent>
       </Sheet>
       <div
@@ -261,20 +268,34 @@ function Navigation({
     <>
       <div
         className={cn(
-          "flex h-20 items-center border-b px-4",
+          "flex h-20 items-center border-b bg-sidebar px-4 pr-12",
           collapsed && "justify-center px-2",
         )}
       >
-        <Image
-          src="/expertex-logo.png"
-          alt="Expertex"
-          width={170}
-          height={99}
-          className={cn(
-            "h-auto w-36",
-            collapsed && "w-11 object-cover object-left",
-          )}
-        />
+        {collapsed ? (
+          <div
+            className="relative size-11 overflow-hidden"
+            aria-label="Expertex"
+            role="img"
+          >
+            <Image
+              src="/expertex-logo.png"
+              alt=""
+              width={145}
+              height={81}
+              className="absolute left-1/2 top-0 h-auto w-[145px] max-w-none -translate-x-1/2"
+            />
+          </div>
+        ) : (
+          <Image
+            src="/expertex-logo.png"
+            alt="Expertex"
+            width={176}
+            height={98}
+            priority
+            className="h-auto w-40 object-contain"
+          />
+        )}
       </div>
       <nav
         className="flex-1 overflow-y-auto p-3"

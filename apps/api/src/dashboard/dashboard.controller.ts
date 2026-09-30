@@ -4,6 +4,11 @@ import { DashboardService, type DashboardFilters } from './dashboard.service';
 @Controller()
 export class DashboardController {
   constructor(private readonly service: DashboardService) {}
+  @Get('dashboard/filter-options')
+  @RequirePermissions('dashboard:view')
+  filterOptions() {
+    return this.service.filterOptions();
+  }
   @Get('dashboard/overview') @RequirePermissions('dashboard:view') overview(
     @Query() filters: DashboardFilters,
   ) {

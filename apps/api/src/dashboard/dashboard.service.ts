@@ -12,8 +12,12 @@ export type DashboardFilters = {
   to?: string;
   customerId?: string;
   productId?: string;
+  customers?: string;
+  products?: string;
   category?: ProductCategory;
+  categories?: string;
   status?: string;
+  statuses?: string;
   outsourced?: string;
   search?: string;
   month?: string;
@@ -38,6 +42,24 @@ const finite = (value: unknown) => {
 @Injectable()
 export class DashboardService {
   constructor(private readonly prisma: PrismaService) {}
+
+  async filterOptions() {
+    const [customers, products] = await this.prisma.$transaction([
+      this.prisma.customer.findMany({
+        where: { active: true },
+        select: { id: true, name: true, tradeName: true, code: true },
+        orderBy: { name: 'asc' },
+        take: 1000,
+      }),
+      this.prisma.product.findMany({
+        where: { active: true },
+        select: { id: true, sku: true, description: true, category: true },
+        orderBy: { description: 'asc' },
+        take: 1000,
+      }),
+    ]);
+    return { customers, products };
+  }
 
   async overview(filters: DashboardFilters) {
     const { from, to } = this.range(filters);
@@ -434,29 +456,33 @@ export class DashboardService {
   }
 
   private async findItems(filters: DashboardFilters, from: Date, to: Date) {
-    const status = Object.values(OperationalStatus).includes(
-      filters.status as OperationalStatus,
-    )
-      ? (filters.status as OperationalStatus)
-      : undefined;
-    const category = Object.values(ProductCategory).includes(
-      filters.category as ProductCategory,
-    )
-      ? filters.category
-      : undefined;
+    const statuses = this.valuesFromFilter(
+      filters.statuses ?? filters.status,
+      Object.values(OperationalStatus),
+    );
+    const categories = this.valuesFromFilter(
+      filters.categories ?? filters.category,
+      Object.values(ProductCategory),
+    );
+    const customerIds = this.idValues(filters.customers ?? filters.customerId);
+    const productIds = this.idValues(filters.products ?? filters.productId);
     return this.prisma.orderItem.findMany({
       where: {
         order: {
           archivedAt: null,
-          ...(filters.customerId ? { customerId: filters.customerId } : {}),
+          ...(customerIds.length ? { customerId: { in: customerIds } } : {}),
         },
         OR: [
           { dueDate: { gte: from, lte: to } },
           { dueDate: null, order: { dueDate: { gte: from, lte: to } } },
         ],
-        ...(filters.productId ? { productId: filters.productId } : {}),
-        ...(category ? { product: { category } } : {}),
-        ...(status ? { status } : {}),
+        ...(productIds.length ? { productId: { in: productIds } } : {}),
+        ...(categories.length
+          ? { product: { category: { in: categories as ProductCategory[] } } }
+          : {}),
+        ...(statuses.length
+          ? { status: { in: statuses as OperationalStatus[] } }
+          : {}),
         ...(filters.outsourced
           ? { outsourced: filters.outsourced === 'true' }
           : {}),
@@ -541,12 +567,34 @@ export class DashboardService {
     const months: string[] = [];
     const cursor = new Date(from.getFullYear(), from.getMonth(), 1);
     const end = new Date(to.getFullYear(), to.getMonth(), 1);
-    while (cursor <= end && months.length < 60) {
+    while (cursor <= end && months.length < 120) {
       months.push(
         `${cursor.getFullYear()}-${String(cursor.getMonth() + 1).padStart(2, '0')}`,
       );
       cursor.setMonth(cursor.getMonth() + 1);
     }
     return months;
+  }
+
+  private idValues(value?: string) {
+    return (value ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item) =>
+        /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(
+          item,
+        ),
+      );
+  }
+
+  private valuesFromFilter<T extends string>(
+    value: string | undefined,
+    allowed: T[],
+  ) {
+    const accepted = new Set<string>(allowed);
+    return (value ?? '')
+      .split(',')
+      .map((item) => item.trim())
+      .filter((item): item is T => accepted.has(item));
   }
 }

@@ -150,6 +150,21 @@ export type DashboardData = {
   }>;
 };
 
+export type DashboardFilterOptions = {
+  customers: Array<{
+    id: string;
+    name: string;
+    tradeName?: string | null;
+    code?: string | null;
+  }>;
+  products: Array<{
+    id: string;
+    sku: string;
+    description: string;
+    category: string;
+  }>;
+};
+
 export type DashboardDrilldownRow = {
   id: string;
   orderId: string;

@@ -25,21 +25,19 @@ import {
 import { toast } from "sonner";
 import { ConfigurableTable } from "@/components/configurable-table";
 import { LoadingState } from "@/components/data-state";
+import {
+  MultiCombobox,
+  type ComboboxOption,
+} from "@/components/multi-combobox";
 import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { api, formatCurrency, formatDate, formatNumber } from "@/lib/api";
 import type {
   DashboardDrilldownData,
   DashboardDrilldownRow,
+  DashboardFilterOptions,
 } from "@/lib/types";
 
 const metricInfo: Record<string, { title: string; description: string }> = {
@@ -93,6 +91,25 @@ const categoryLabel: Record<string, string> = {
   BLIND: "Persiana",
   HARDWARE: "Ferragem",
 };
+const categoryOptions: ComboboxOption[] = [
+  { value: "CURTAIN", label: "Cortinas" },
+  { value: "BLIND", label: "Persianas" },
+  { value: "HARDWARE", label: "Ferragens" },
+];
+const statusOptions: ComboboxOption[] = [
+  { value: "WAITING", label: "Aguardando" },
+  { value: "RELEASED", label: "Liberado" },
+  { value: "IN_PRODUCTION", label: "Em produção" },
+  { value: "OUTSOURCED", label: "Terceirizado" },
+  { value: "COMPLETED", label: "Concluído" },
+  { value: "CANCELED", label: "Cancelado" },
+];
+const originOptions: ComboboxOption[] = [
+  { value: "false", label: "Produção própria" },
+  { value: "true", label: "Produção terceirizada" },
+];
+const splitValues = (value: string | null) =>
+  (value ?? "").split(",").filter(Boolean);
 
 const exportColumns = [
   "OS",
@@ -147,12 +164,20 @@ function DashboardDetailsContent() {
   const [from, setFrom] = useState(searchParams.get("from") ?? "");
   const [to, setTo] = useState(searchParams.get("to") ?? "");
   const [month, setMonth] = useState(searchParams.get("month") ?? "all");
-  const [category, setCategory] = useState(
-    searchParams.get("category") ?? "all",
+  const [categories, setCategories] = useState(() =>
+    splitValues(searchParams.get("categories") ?? searchParams.get("category")),
   );
-  const [status, setStatus] = useState(searchParams.get("status") ?? "all");
-  const [outsourced, setOutsourced] = useState(
-    searchParams.get("outsourced") ?? "all",
+  const [statuses, setStatuses] = useState(() =>
+    splitValues(searchParams.get("statuses") ?? searchParams.get("status")),
+  );
+  const [customers, setCustomers] = useState(() =>
+    splitValues(searchParams.get("customers")),
+  );
+  const [products, setProducts] = useState(() =>
+    splitValues(searchParams.get("products")),
+  );
+  const [origins, setOrigins] = useState(() =>
+    splitValues(searchParams.get("outsourced")),
   );
   const [search, setSearch] = useState(searchParams.get("search") ?? "");
   const deferredSearch = useDeferredValue(search);
@@ -160,18 +185,56 @@ function DashboardDetailsContent() {
   const [pageSize, setPageSize] = useState(20);
   const [exporting, setExporting] = useState("");
   const info = metricInfo[metric] ?? metricInfo.all;
+  const filterOptionsQuery = useQuery({
+    queryKey: ["dashboard-filter-options"],
+    queryFn: () => api<DashboardFilterOptions>("/dashboard/filter-options"),
+    staleTime: 5 * 60 * 1000,
+  });
+  const customerOptions = useMemo<ComboboxOption[]>(
+    () =>
+      (filterOptionsQuery.data?.customers ?? []).map((customer) => ({
+        value: customer.id,
+        label: customer.name,
+        description: [customer.code, customer.tradeName]
+          .filter(Boolean)
+          .join(" · "),
+      })),
+    [filterOptionsQuery.data],
+  );
+  const productOptions = useMemo<ComboboxOption[]>(
+    () =>
+      (filterOptionsQuery.data?.products ?? []).map((product) => ({
+        value: product.id,
+        label: product.description,
+        description: `${product.sku} · ${categoryLabel[product.category] ?? product.category}`,
+      })),
+    [filterOptionsQuery.data],
+  );
 
   const baseParams = useMemo(() => {
     const next = new URLSearchParams({ metric });
     if (from) next.set("from", from);
     if (to) next.set("to", to);
     if (month !== "all") next.set("month", month);
-    if (category !== "all") next.set("category", category);
-    if (status !== "all") next.set("status", status);
-    if (outsourced !== "all") next.set("outsourced", outsourced);
+    if (categories.length) next.set("categories", categories.join(","));
+    if (statuses.length) next.set("statuses", statuses.join(","));
+    if (customers.length) next.set("customers", customers.join(","));
+    if (products.length) next.set("products", products.join(","));
+    if (origins.length === 1) next.set("outsourced", origins[0]);
     if (deferredSearch.trim()) next.set("search", deferredSearch.trim());
     return next;
-  }, [category, deferredSearch, from, metric, month, outsourced, status, to]);
+  }, [
+    categories,
+    customers,
+    deferredSearch,
+    from,
+    metric,
+    month,
+    origins,
+    products,
+    statuses,
+    to,
+  ]);
 
   const queryParams = useMemo(() => {
     const next = new URLSearchParams(baseParams);
@@ -313,9 +376,11 @@ function DashboardDetailsContent() {
 
   const clearFilters = () => {
     setMonth("all");
-    setCategory("all");
-    setStatus("all");
-    setOutsourced("all");
+    setCategories([]);
+    setStatuses([]);
+    setCustomers([]);
+    setProducts([]);
+    setOrigins([]);
     setSearch("");
     setPage(1);
   };
@@ -567,58 +632,60 @@ function DashboardDetailsContent() {
               }}
               className="h-9 w-40"
             />
-            <Select
-              value={category}
-              onValueChange={(value) => {
-                setCategory(value);
+            <MultiCombobox
+              label="Clientes"
+              searchPlaceholder="Buscar cliente…"
+              options={customerOptions}
+              value={customers}
+              onChange={(value) => {
+                setCustomers(value);
                 setPage(1);
               }}
-            >
-              <SelectTrigger className="h-9 w-36">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Categorias</SelectItem>
-                <SelectItem value="CURTAIN">Cortinas</SelectItem>
-                <SelectItem value="BLIND">Persianas</SelectItem>
-                <SelectItem value="HARDWARE">Ferragens</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select
-              value={status}
-              onValueChange={(value) => {
-                setStatus(value);
+              disabled={filterOptionsQuery.isLoading}
+              className="w-44"
+            />
+            <MultiCombobox
+              label="Produtos"
+              searchPlaceholder="Buscar produto ou SKU…"
+              options={productOptions}
+              value={products}
+              onChange={(value) => {
+                setProducts(value);
                 setPage(1);
               }}
-            >
-              <SelectTrigger className="h-9 w-40">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todos os status</SelectItem>
-                <SelectItem value="WAITING">Aguardando</SelectItem>
-                <SelectItem value="RELEASED">Liberado</SelectItem>
-                <SelectItem value="IN_PRODUCTION">Em produção</SelectItem>
-                <SelectItem value="OUTSOURCED">Terceirizado</SelectItem>
-                <SelectItem value="COMPLETED">Concluído</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select
-              value={outsourced}
-              onValueChange={(value) => {
-                setOutsourced(value);
+              disabled={filterOptionsQuery.isLoading}
+              className="w-48"
+            />
+            <MultiCombobox
+              label="Categorias"
+              options={categoryOptions}
+              value={categories}
+              onChange={(value) => {
+                setCategories(value);
                 setPage(1);
               }}
-            >
-              <SelectTrigger className="h-9 w-36">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">Todas as origens</SelectItem>
-                <SelectItem value="false">Própria</SelectItem>
-                <SelectItem value="true">Terceirizada</SelectItem>
-              </SelectContent>
-            </Select>
+              className="w-36"
+            />
+            <MultiCombobox
+              label="Status"
+              options={statusOptions}
+              value={statuses}
+              onChange={(value) => {
+                setStatuses(value);
+                setPage(1);
+              }}
+              className="w-40"
+            />
+            <MultiCombobox
+              label="Origem"
+              options={originOptions}
+              value={origins}
+              onChange={(value) => {
+                setOrigins(value);
+                setPage(1);
+              }}
+              className="w-36"
+            />
             <Button
               variant="ghost"
               size="sm"

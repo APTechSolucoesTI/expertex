@@ -16,6 +16,7 @@ import {
   ArrowRight,
   Banknote,
   Boxes,
+  CalendarRange,
   ChartNoAxesCombined,
   CircleGauge,
   Clock3,
@@ -23,6 +24,7 @@ import {
   Factory,
   FileSpreadsheet,
   FileText,
+  FilterX,
   Layers3,
   PackageCheck,
   SlidersHorizontal,
@@ -48,8 +50,12 @@ import {
 } from "recharts";
 import { toast } from "sonner";
 import { api, formatCurrency, formatNumber } from "@/lib/api";
-import type { DashboardData } from "@/lib/types";
+import type { DashboardData, DashboardFilterOptions } from "@/lib/types";
 import { DataState, LoadingState } from "@/components/data-state";
+import {
+  MultiCombobox,
+  type ComboboxOption,
+} from "@/components/multi-combobox";
 import { PageHeader } from "@/components/page-header";
 import { Button } from "@/components/ui/button";
 import {
@@ -59,13 +65,12 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@/components/ui/popover";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const statusLabel: Record<string, string> = {
@@ -81,6 +86,23 @@ const categoryLabel: Record<string, string> = {
   BLIND: "Persianas",
   HARDWARE: "Ferragens",
 };
+const categoryOptions: ComboboxOption[] = [
+  { value: "CURTAIN", label: "Cortinas" },
+  { value: "BLIND", label: "Persianas" },
+  { value: "HARDWARE", label: "Ferragens" },
+];
+const statusOptions: ComboboxOption[] = [
+  { value: "WAITING", label: "Aguardando" },
+  { value: "RELEASED", label: "Liberado" },
+  { value: "IN_PRODUCTION", label: "Em produção" },
+  { value: "OUTSOURCED", label: "Terceirizado" },
+  { value: "COMPLETED", label: "Concluído" },
+  { value: "CANCELED", label: "Cancelado" },
+];
+const originOptions: ComboboxOption[] = [
+  { value: "false", label: "Produção própria" },
+  { value: "true", label: "Produção terceirizada" },
+];
 const colors = [
   "#1686a7",
   "#0d2b5e",
@@ -111,22 +133,57 @@ const monthLabel = (value: unknown) =>
   format(new Date(`${String(value)}-02T12:00:00`), "MMM/yy", { locale: ptBR });
 
 export default function DashboardPage() {
-  const [period, setPeriod] = useState("all");
-  const [category, setCategory] = useState("all");
-  const [status, setStatus] = useState("all");
-  const [outsourced, setOutsourced] = useState("all");
+  const initialRange = useMemo(() => periodRange("all"), []);
+  const [dateRange, setDateRange] = useState({
+    from: format(initialRange.from, "yyyy-MM-dd"),
+    to: format(initialRange.to, "yyyy-MM-dd"),
+    preset: "all",
+  });
+  const [categories, setCategories] = useState<string[]>([]);
+  const [statuses, setStatuses] = useState<string[]>([]);
+  const [origins, setOrigins] = useState<string[]>([]);
+  const [customers, setCustomers] = useState<string[]>([]);
+  const [products, setProducts] = useState<string[]>([]);
   const [exporting, setExporting] = useState("");
-  const { from, to } = periodRange(period);
+  const from = new Date(`${dateRange.from}T12:00:00`);
+  const to = new Date(`${dateRange.to}T12:00:00`);
+  const filterOptionsQuery = useQuery({
+    queryKey: ["dashboard-filter-options"],
+    queryFn: () => api<DashboardFilterOptions>("/dashboard/filter-options"),
+    staleTime: 5 * 60 * 1000,
+  });
+  const customerOptions = useMemo<ComboboxOption[]>(
+    () =>
+      (filterOptionsQuery.data?.customers ?? []).map((customer) => ({
+        value: customer.id,
+        label: customer.name,
+        description: [customer.code, customer.tradeName]
+          .filter(Boolean)
+          .join(" · "),
+      })),
+    [filterOptionsQuery.data],
+  );
+  const productOptions = useMemo<ComboboxOption[]>(
+    () =>
+      (filterOptionsQuery.data?.products ?? []).map((product) => ({
+        value: product.id,
+        label: product.description,
+        description: `${product.sku} · ${categoryLabel[product.category] ?? product.category}`,
+      })),
+    [filterOptionsQuery.data],
+  );
   const params = useMemo(() => {
     const next = new URLSearchParams({
-      from: format(from, "yyyy-MM-dd"),
-      to: format(to, "yyyy-MM-dd"),
+      from: dateRange.from,
+      to: dateRange.to,
     });
-    if (category !== "all") next.set("category", category);
-    if (status !== "all") next.set("status", status);
-    if (outsourced !== "all") next.set("outsourced", outsourced);
+    if (categories.length) next.set("categories", categories.join(","));
+    if (statuses.length) next.set("statuses", statuses.join(","));
+    if (customers.length) next.set("customers", customers.join(","));
+    if (products.length) next.set("products", products.join(","));
+    if (origins.length === 1) next.set("outsourced", origins[0]);
     return next;
-  }, [category, from, outsourced, status, to]);
+  }, [categories, customers, dateRange, origins, products, statuses]);
   const query = useQuery({
     queryKey: ["dashboard-premium", params.toString()],
     queryFn: () => api<DashboardData>(`/dashboard/overview?${params}`),
@@ -258,7 +315,7 @@ export default function DashboardPage() {
     <>
       <PageHeader
         title="Inteligência da produção"
-        description="Indicadores de PCP, prazos, faturamento e risco operacional em uma visão executiva. Cada indicador abre sua planilha analítica."
+        description="Indicadores de PCP, prazos, faturamento e risco operacional em uma visão executiva. Cada indicador abre seu detalhamento analítico."
         icon={ChartNoAxesCombined}
         action={
           <div className="flex gap-2">
@@ -282,64 +339,87 @@ export default function DashboardPage() {
         }
       />
 
-      <div className="mb-5 flex flex-wrap items-center gap-2 rounded-lg border bg-card p-3 shadow-card">
-        <div className="mr-1 flex items-center gap-2 text-xs font-semibold text-muted-foreground">
-          <SlidersHorizontal className="size-4" /> Filtros globais
-        </div>
-        <Select value={period} onValueChange={setPeriod}>
-          <SelectTrigger className="h-9 w-[168px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="month">Este mês</SelectItem>
-            <SelectItem value="quarter">Últimos 3 meses</SelectItem>
-            <SelectItem value="year">Este ano</SelectItem>
-            <SelectItem value="12months">Últimos 12 meses</SelectItem>
-            <SelectItem value="all">Todo o histórico</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={category} onValueChange={setCategory}>
-          <SelectTrigger className="h-9 w-[155px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todas categorias</SelectItem>
-            <SelectItem value="CURTAIN">Cortinas</SelectItem>
-            <SelectItem value="BLIND">Persianas</SelectItem>
-            <SelectItem value="HARDWARE">Ferragens</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={status} onValueChange={setStatus}>
-          <SelectTrigger className="h-9 w-[160px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Todos os status</SelectItem>
-            <SelectItem value="WAITING">Aguardando</SelectItem>
-            <SelectItem value="RELEASED">Liberado</SelectItem>
-            <SelectItem value="IN_PRODUCTION">Em produção</SelectItem>
-            <SelectItem value="OUTSOURCED">Terceirizado</SelectItem>
-            <SelectItem value="COMPLETED">Concluído</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={outsourced} onValueChange={setOutsourced}>
-          <SelectTrigger className="h-9 w-[155px]">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="all">Própria e terceira</SelectItem>
-            <SelectItem value="false">Produção própria</SelectItem>
-            <SelectItem value="true">Terceirizada</SelectItem>
-          </SelectContent>
-        </Select>
-        <div className="ml-auto hidden text-right text-[11px] text-muted-foreground lg:block">
-          <span className="block font-medium text-foreground">
-            Período analisado
+      <section className="mb-5 rounded-lg border bg-card p-3 shadow-card">
+        <div className="mb-3 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
+            <SlidersHorizontal className="size-4 text-primary" /> Filtros do
+            painel
+          </div>
+          <span className="hidden text-[11px] text-muted-foreground sm:block">
+            Combine quantos filtros precisar
           </span>
-          {format(from, "dd MMM yyyy", { locale: ptBR })} —{" "}
-          {format(to, "dd MMM yyyy", { locale: ptBR })}
         </div>
-      </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <DateRangeFilter value={dateRange} onChange={setDateRange} />
+          <MultiCombobox
+            label="Clientes"
+            searchPlaceholder="Buscar cliente…"
+            options={customerOptions}
+            value={customers}
+            onChange={setCustomers}
+            disabled={filterOptionsQuery.isLoading}
+            className="w-48"
+          />
+          <MultiCombobox
+            label="Produtos"
+            searchPlaceholder="Buscar produto ou SKU…"
+            options={productOptions}
+            value={products}
+            onChange={setProducts}
+            disabled={filterOptionsQuery.isLoading}
+            className="w-52"
+          />
+          <MultiCombobox
+            label="Categorias"
+            options={categoryOptions}
+            value={categories}
+            onChange={setCategories}
+            className="w-40"
+          />
+          <MultiCombobox
+            label="Status"
+            options={statusOptions}
+            value={statuses}
+            onChange={setStatuses}
+            className="w-44"
+          />
+          <MultiCombobox
+            label="Origem"
+            options={originOptions}
+            value={origins}
+            onChange={setOrigins}
+            className="w-40"
+          />
+          {(categories.length +
+            statuses.length +
+            origins.length +
+            customers.length +
+            products.length >
+            0 ||
+            dateRange.preset === "custom") && (
+            <Button
+              variant="ghost"
+              size="sm"
+              className="h-9 text-muted-foreground"
+              onClick={() => {
+                const range = periodRange("all");
+                setDateRange({
+                  from: format(range.from, "yyyy-MM-dd"),
+                  to: format(range.to, "yyyy-MM-dd"),
+                  preset: "all",
+                });
+                setCategories([]);
+                setStatuses([]);
+                setOrigins([]);
+                setCustomers([]);
+                setProducts([]);
+              }}
+            >
+              <FilterX className="size-4" /> Limpar filtros
+            </Button>
+          )}
+        </div>
+      </section>
 
       {query.isLoading ? (
         <LoadingState rows={12} />
@@ -352,6 +432,111 @@ export default function DashboardPage() {
         <DashboardContent data={query.data} detailsHref={detailsHref} />
       ) : null}
     </>
+  );
+}
+
+function DateRangeFilter({
+  value,
+  onChange,
+}: {
+  value: { from: string; to: string; preset: string };
+  onChange: (value: { from: string; to: string; preset: string }) => void;
+}) {
+  const presets = [
+    { value: "month", label: "Este mês" },
+    { value: "quarter", label: "Últimos 3 meses" },
+    { value: "year", label: "Este ano" },
+    { value: "12months", label: "Últimos 12 meses" },
+    { value: "all", label: "Últimos 5 anos" },
+  ];
+  const selectPreset = (preset: string) => {
+    const range = periodRange(preset);
+    onChange({
+      from: format(range.from, "yyyy-MM-dd"),
+      to: format(range.to, "yyyy-MM-dd"),
+      preset,
+    });
+  };
+  const shortDate = (date: string) =>
+    format(new Date(`${date}T12:00:00`), "dd/MM/yy");
+  return (
+    <Popover>
+      <PopoverTrigger asChild>
+        <Button
+          variant="outline"
+          className="h-9 min-w-52 justify-start gap-2 bg-background px-3 text-xs font-medium"
+        >
+          <CalendarRange className="size-4 text-primary" />
+          {shortDate(value.from)} — {shortDate(value.to)}
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="start"
+        className="w-[min(420px,calc(100vw-2rem))] p-0"
+      >
+        <div className="border-b px-4 py-3">
+          <p className="text-sm font-semibold">Período de análise</p>
+          <p className="text-xs text-muted-foreground">
+            Use um atalho ou informe as datas exatas.
+          </p>
+        </div>
+        <div className="grid gap-4 p-4 sm:grid-cols-[140px_1fr]">
+          <div className="space-y-1">
+            {presets.map((preset) => (
+              <Button
+                key={preset.value}
+                variant={value.preset === preset.value ? "secondary" : "ghost"}
+                size="sm"
+                className="w-full justify-start text-xs"
+                onClick={() => selectPreset(preset.value)}
+              >
+                {preset.label}
+              </Button>
+            ))}
+          </div>
+          <div className="space-y-3 border-t pt-4 sm:border-l sm:border-t-0 sm:pl-4 sm:pt-0">
+            <div className="space-y-1.5">
+              <label htmlFor="dashboard-from" className="text-xs font-semibold">
+                Data inicial (maior ou igual)
+              </label>
+              <Input
+                id="dashboard-from"
+                type="date"
+                value={value.from}
+                max={value.to}
+                onChange={(event) =>
+                  event.target.value &&
+                  onChange({
+                    ...value,
+                    from: event.target.value,
+                    preset: "custom",
+                  })
+                }
+              />
+            </div>
+            <div className="space-y-1.5">
+              <label htmlFor="dashboard-to" className="text-xs font-semibold">
+                Data final (menor ou igual)
+              </label>
+              <Input
+                id="dashboard-to"
+                type="date"
+                value={value.to}
+                min={value.from}
+                onChange={(event) =>
+                  event.target.value &&
+                  onChange({
+                    ...value,
+                    to: event.target.value,
+                    preset: "custom",
+                  })
+                }
+              />
+            </div>
+          </div>
+        </div>
+      </PopoverContent>
+    </Popover>
   );
 }
 
@@ -865,18 +1050,18 @@ function MonthlyBarCard({
 }) {
   return (
     <Card className="overflow-hidden shadow-card">
-      <CardHeader className="flex-row items-start justify-between gap-3 pb-2">
-        <div>
+      <CardHeader className="grid-cols-[minmax(0,1fr)_auto] items-start gap-4 pb-2">
+        <div className="min-w-0">
           <CardTitle className="text-base">{title}</CardTitle>
           <CardDescription>{description}</CardDescription>
         </div>
-        <div className="text-right">
+        <div className="shrink-0 self-start text-right">
           <p className="text-2xl font-bold tabular">{formatNumber(total, 1)}</p>
           <Link
             href={href}
             className="text-[11px] font-medium text-primary hover:underline"
           >
-            Abrir dados
+            Analítico
           </Link>
         </div>
       </CardHeader>
@@ -927,14 +1112,14 @@ function ChartCard({
 }) {
   return (
     <Card className="shadow-card">
-      <CardHeader className="flex-row items-start justify-between gap-3">
-        <div>
+      <CardHeader className="grid-cols-[minmax(0,1fr)_auto] items-start gap-4">
+        <div className="min-w-0">
           <CardTitle className="text-base">{title}</CardTitle>
           <CardDescription>{description}</CardDescription>
         </div>
         <Button asChild variant="ghost" size="sm" className="shrink-0">
           <Link href={href}>
-            Planilha <ArrowRight className="size-3.5" />
+            Analítico <ArrowRight className="size-3.5" />
           </Link>
         </Button>
       </CardHeader>
@@ -953,10 +1138,14 @@ function AgingCard({
   const max = Math.max(1, ...data.map((row) => row.quantity));
   return (
     <Card className="shadow-card">
-      <CardHeader className="flex-row items-start justify-between">
+      <CardHeader className="grid-cols-[minmax(0,1fr)_auto] items-start gap-4">
         <div>
-          <CardTitle className="text-base">Aging do backlog</CardTitle>
-          <CardDescription>Tempo de atraso da carteira aberta</CardDescription>
+          <CardTitle className="text-base">
+            Tempo de atraso dos pedidos
+          </CardTitle>
+          <CardDescription>
+            Distribuição da carteira vencida por faixa de atraso
+          </CardDescription>
         </div>
         <Clock3 className="size-5 text-muted-foreground" />
       </CardHeader>
@@ -985,7 +1174,7 @@ function AgingCard({
         ))}
         <Button asChild variant="outline" className="w-full">
           <Link href={href}>
-            Analisar carteira atrasada <ArrowRight className="size-4" />
+            Ver analítico dos atrasos <ArrowRight className="size-4" />
           </Link>
         </Button>
       </CardContent>
@@ -1002,7 +1191,7 @@ function AttentionCard({
 }) {
   return (
     <Card className="shadow-card">
-      <CardHeader className="flex-row items-start justify-between">
+      <CardHeader className="grid-cols-[minmax(0,1fr)_auto] items-start gap-4">
         <div>
           <CardTitle className="text-base">Prioridade de hoje</CardTitle>
           <CardDescription>
@@ -1046,7 +1235,7 @@ function AttentionCard({
         )}
         <Button asChild variant="ghost" className="mt-2 w-full">
           <Link href={href}>
-            Ver planilha completa <ArrowRight className="size-4" />
+            Ver analítico completo <ArrowRight className="size-4" />
           </Link>
         </Button>
       </CardContent>
@@ -1069,7 +1258,7 @@ function RankingCard({
 }) {
   return (
     <Card className="shadow-card">
-      <CardHeader className="flex-row items-start justify-between">
+      <CardHeader className="grid-cols-[minmax(0,1fr)_auto] items-start gap-4">
         <div>
           <CardTitle className="text-base">{title}</CardTitle>
           <CardDescription>{description}</CardDescription>
@@ -1101,7 +1290,7 @@ function RankingCard({
         {!rows.length && <DataState type="empty" />}
         <Button asChild variant="ghost" className="mt-2 w-full">
           <Link href={href}>
-            Explorar em planilha <ArrowRight className="size-4" />
+            Explorar analítico <ArrowRight className="size-4" />
           </Link>
         </Button>
       </CardContent>
