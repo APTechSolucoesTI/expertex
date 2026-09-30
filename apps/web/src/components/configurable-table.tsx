@@ -116,14 +116,20 @@ export function ConfigurableTable<T>({
           Colunas
         </Button>
       </div>
-      <div className="flex items-center justify-between border-b px-3 py-2 text-xs text-muted-foreground">
+      <nav
+        aria-label="Paginação superior da listagem"
+        className="flex items-center justify-between gap-3 border-b px-3 py-2 text-xs text-muted-foreground"
+      >
         <span className="tabular">
           {start}–{end} de {total}
         </span>
-        <span>
-          Página {page} de {pages}
-        </span>
-      </div>
+        <PaginationControls
+          page={page}
+          pages={pages}
+          loading={loading}
+          onPageChange={onPageChange}
+        />
+      </nav>
       {loading ? (
         <LoadingState />
       ) : error ? (
@@ -187,31 +193,12 @@ export function ConfigurableTable<T>({
         <span className="text-xs text-muted-foreground">
           {start}–{end} de {total}
         </span>
-        <div className="flex items-center gap-1">
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-8"
-            aria-label="Página anterior"
-            disabled={page <= 1 || loading}
-            onClick={() => onPageChange(page - 1)}
-          >
-            <ChevronLeft className="size-4" />
-          </Button>
-          <span className="min-w-20 text-center text-xs tabular">
-            {page} de {pages}
-          </span>
-          <Button
-            variant="outline"
-            size="icon"
-            className="size-8"
-            aria-label="Próxima página"
-            disabled={page >= pages || loading}
-            onClick={() => onPageChange(page + 1)}
-          >
-            <ChevronRight className="size-4" />
-          </Button>
-        </div>
+        <PaginationControls
+          page={page}
+          pages={pages}
+          loading={loading}
+          onPageChange={onPageChange}
+        />
       </nav>
       <ColumnSettingsDialog
         open={settings}
@@ -230,5 +217,45 @@ export function ConfigurableTable<T>({
         }}
       />
     </section>
+  );
+}
+
+function PaginationControls({
+  page,
+  pages,
+  loading,
+  onPageChange,
+}: {
+  page: number;
+  pages: number;
+  loading: boolean;
+  onPageChange: (page: number) => void;
+}) {
+  return (
+    <div className="flex items-center gap-1">
+      <Button
+        variant="outline"
+        size="icon"
+        className="size-8"
+        aria-label="Página anterior"
+        disabled={page <= 1 || loading}
+        onClick={() => onPageChange(page - 1)}
+      >
+        <ChevronLeft className="size-4" />
+      </Button>
+      <span className="min-w-20 text-center text-xs tabular">
+        {page} de {pages}
+      </span>
+      <Button
+        variant="outline"
+        size="icon"
+        className="size-8"
+        aria-label="Próxima página"
+        disabled={page >= pages || loading}
+        onClick={() => onPageChange(page + 1)}
+      >
+        <ChevronRight className="size-4" />
+      </Button>
+    </div>
   );
 }

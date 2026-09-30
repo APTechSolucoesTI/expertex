@@ -15,6 +15,10 @@ const jetbrains = JetBrains_Mono({
 export const metadata: Metadata = {
   title: { default: "Expertex PCP", template: "%s · Expertex" },
   description: "PCP e controle de produção da Expertex",
+  icons: {
+    icon: [{ url: "/expertex-mark.svg", type: "image/svg+xml" }],
+    shortcut: "/expertex-mark.svg",
+  },
 };
 export default function RootLayout({
   children,

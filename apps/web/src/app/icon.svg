@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <pattern id="blue-stripes" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(-38)">
+      <rect width="2" height="4" fill="#1686A7" />
+    </pattern>
+    <pattern id="dark-stripes" width="4" height="4" patternUnits="userSpaceOnUse" patternTransform="rotate(38)">
+      <rect width="2" height="4" fill="#30363A" />
+    </pattern>
+  </defs>
+  <path d="M5 8h16l13 20H20z" fill="url(#blue-stripes)" />
+  <path d="M35 8h24L45 28H22z" fill="#30363A" />
+  <path d="M20 33h14L19 57H5z" fill="url(#dark-stripes)" />
+  <path d="M29 33h16l14 24H43z" fill="#4AAED2" />
+</svg>

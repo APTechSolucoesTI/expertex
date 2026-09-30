@@ -191,12 +191,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <Button
           variant="ghost"
           size="icon"
-          className={cn(
-            "absolute z-10 size-7 rounded-md border bg-sidebar shadow-sm",
-            collapsed
-              ? "left-1/2 top-[66px] -translate-x-1/2"
-              : "right-2 top-[66px]",
-          )}
+          className="absolute -right-3 top-[68px] z-10 size-7 rounded-full border bg-sidebar shadow-sm"
           onClick={() => setCollapsed(!collapsed)}
           aria-label={collapsed ? "Expandir menu" : "Recolher menu"}
         >
@@ -273,24 +268,19 @@ function Navigation({
     <>
       <div
         className={cn(
-          "flex h-20 items-center border-b bg-sidebar px-4 pr-12",
-          collapsed && "justify-center px-2",
+          "flex h-24 shrink-0 items-center justify-center overflow-hidden border-b bg-sidebar px-3",
+          collapsed && "px-2",
         )}
       >
         {collapsed ? (
-          <div
-            className="relative size-11 overflow-hidden"
-            aria-label="Expertex"
-            role="img"
-          >
-            <Image
-              src="/expertex-logo.png"
-              alt=""
-              width={145}
-              height={81}
-              className="absolute left-1/2 top-0 h-auto w-[145px] max-w-none -translate-x-1/2"
-            />
-          </div>
+          <Image
+            src="/expertex-mark.svg"
+            alt="Expertex"
+            width={40}
+            height={40}
+            priority
+            className="size-10 object-contain"
+          />
         ) : (
           <Image
             src="/expertex-logo.png"
@@ -298,7 +288,7 @@ function Navigation({
             width={176}
             height={98}
             priority
-            className="h-auto w-40 object-contain"
+            className="h-20 w-auto max-w-full object-contain"
           />
         )}
       </div>
