@@ -74,6 +74,7 @@ export type ListResult<T> = {
   pageSize: number;
 };
 export type DashboardData = {
+  productionCapacity: ProductionCapacityData | null;
   period: { from: string; to: string; generatedAt: string };
   cards: {
     orders: number;
@@ -163,6 +164,52 @@ export type DashboardData = {
     capacity: number;
     unit: string;
   }>;
+};
+
+export type CapacityPlan = {
+  capacity: number;
+  unit: string;
+  workingDays: number[];
+  updatedAt: string;
+};
+export type CapacityException = {
+  id: string;
+  date: string;
+  capacity: number;
+  note: string | null;
+};
+export type CapacityConfig = {
+  plan: CapacityPlan | null;
+  exceptions: CapacityException[];
+  legacy: Array<CapacityException & { category: string; unit: string }>;
+};
+export type CapacityPoint = {
+  date: string;
+  endDate: string;
+  capacity: number;
+  planned: number;
+  produced: number;
+  excess: number;
+  exception: boolean;
+};
+export type ProductionCapacityData = {
+  unit: string;
+  dailyCapacity: number;
+  workingDays: number[];
+  grouping: "day" | "week" | "month";
+  points: CapacityPoint[];
+  daily: CapacityPoint[];
+  summary: {
+    capacity: number;
+    planned: number;
+    produced: number;
+    overloadedDays: number;
+    excess: number;
+    exceptionDays: number;
+  };
+  excludedUnitItems: number;
+  missingCompletionDateItems: number;
+  utilization: number | null;
 };
 
 export type DashboardFilterOptions = {

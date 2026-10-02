@@ -59,6 +59,7 @@ import {
   type ComboboxOption,
 } from "@/components/multi-combobox";
 import { PageHeader } from "@/components/page-header";
+import { ProductionCapacityChart } from "@/components/production-capacity-chart";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -632,6 +633,10 @@ function DashboardContent({
         </div>
 
         <TabsContent value="executive" className="space-y-5">
+          <ProductionCapacityChart
+            data={data.productionCapacity}
+            detailsHref={detailsHref}
+          />
           <div className="grid gap-5 xl:grid-cols-2">
             <MonthlyBarCard
               title="Quantidade faturada por mês"

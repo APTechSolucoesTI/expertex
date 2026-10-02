@@ -54,6 +54,16 @@ Clientes recebem códigos sequenciais imutáveis `C0001`, `C0002`…; terceiros 
 
 O cadastro de terceiros fica em **Cadastros → Terceiros** e possui permissões próprias (`third_parties:view/create/edit`), concedidas inicialmente conforme o acesso já existente a ordens e clientes. As visões de O.P. e PCP mostram separadamente o andamento da produção e a situação do prazo; atrasos são exibidos em dias úteis.
 
+## Capacidade diária da fábrica
+
+Em **Configurações → Capacidade de produção**, defina um único limite geral por dia, a unidade e os dias de trabalho (padrão: segunda a sexta). Nos demais dias o limite é zero. Uma exceção por data substitui o limite, inclusive com zero para paradas ou um valor positivo para turno extra. Ao removê-la, volta a valer o padrão. Todas as alterações são auditadas e exigem `settings:edit`.
+
+O gráfico **Capacidade × produção**, na visão executiva do dashboard, respeita os filtros do painel. Compara a referência atual com a quantidade prevista no prazo de cada item/OP e a quantidade concluída em `productionEnd` (ou no último evento de conclusão quando a data não existir), no fuso de São Paulo. Considera apenas produção própria, não cancelada, na mesma unidade; não soma metros com unidades, não usa faturamento como conclusão e não inventa apontamentos parciais. Itens sem data confiável de conclusão são sinalizados. Alterar o padrão recalcula a referência histórica exibida, não as OPs.
+
+Períodos de até 62 dias mostram linhas diárias, até 370 dias mostram totais semanais e os maiores mostram totais mensais. A sobrecarga é sempre calculada dia a dia, sem compensar um dia excedido com outro ocioso. **Analítico** abre a comparação diária com filtros de data, busca, paginação superior/inferior, links para as OPs previstas/concluídas e exportação Excel/PDF (`reports:export`).
+
+A migration `202610020001_daily_production_capacity` adiciona `production_capacity_plan`, `production_capacity_exceptions` e um índice de conclusão das OPs. Os registros antigos por categoria/data em `production_capacities` são preservados e exibidos para consulta; não são convertidos automaticamente em um limite geral. Não há novas variáveis de ambiente. Após publicar, configure o valor geral da fábrica.
+
 ## Importação da planilha
 
 Use `/importacoes` para fazer upload do XLSX, revisar problemas e confirmar a importação transacional. O script abaixo executa apenas a pré-validação por linha de comando:

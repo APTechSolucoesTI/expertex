@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable } from '@nestjs/common';
 import { OperationalStatus, Prisma, ProductCategory } from '@prisma/client';
 import { getDomainLabel, getProductionOriginLabel } from '@expertex/shared';
 import { PrismaService } from '../prisma/prisma.service';
@@ -7,6 +7,7 @@ import {
   businessDaysBetween,
   deadlineStatus,
 } from '../common/business-rules';
+import { buildCapacitySeries, productionDay } from './production-capacity';
 
 export type DashboardFilters = {
   from?: string;
@@ -229,6 +230,7 @@ export class DashboardService {
       where: { date: { gte: from, lte: to } },
       orderBy: { date: 'asc' },
     });
+    const productionCapacity = await this.capacityOverview(filters);
 
     const aging = [
       { label: '1–7 dias', min: 1, max: 7 },
@@ -345,12 +347,43 @@ export class DashboardService {
         ...item,
         capacity: finite(item.capacity),
       })),
+      productionCapacity,
     };
   }
 
   async drilldown(metric: string, filters: DashboardFilters) {
     const { from, to } = this.range(filters);
-    const items = await this.findItems(filters, from, to);
+    const capacityMetric = ['capacityPlanned', 'capacityProduced'].includes(
+      metric,
+    );
+    const plan = capacityMetric
+      ? await this.prisma.productionCapacityPlan.findUnique({
+          where: { id: 'global' },
+        })
+      : null;
+    const capacityItems =
+      capacityMetric && plan ? await this.findCapacityItems(filters) : [];
+    const items = capacityMetric
+      ? capacityItems.filter((item) => {
+          if (item.product.unit.trim().toUpperCase() !== plan?.unit)
+            return false;
+          const completedAt =
+            item.status === 'COMPLETED'
+              ? (item.productionEnd ?? item.events[0]?.occurredAt)
+              : null;
+          const day =
+            metric === 'capacityPlanned'
+              ? (item.dueDate ?? item.order.dueDate).toISOString().slice(0, 10)
+              : completedAt
+                ? productionDay(completedAt)
+                : null;
+          return (
+            day !== null &&
+            day >= (filters.from ?? productionDay(from)) &&
+            day <= (filters.to ?? productionDay(to))
+          );
+        })
+      : await this.findItems(filters, from, to);
     const search = filters.search?.trim().toLocaleLowerCase('pt-BR');
     const filtered = items
       .map((item) => this.decorateItem(item))
@@ -459,6 +492,20 @@ export class DashboardService {
   }
 
   private async findItems(filters: DashboardFilters, from: Date, to: Date) {
+    return this.prisma.orderItem.findMany({
+      where: {
+        ...this.itemFilters(filters),
+        OR: [
+          { dueDate: { gte: from, lte: to } },
+          { dueDate: null, order: { dueDate: { gte: from, lte: to } } },
+        ],
+      },
+      include: dashboardItemInclude,
+      orderBy: [{ dueDate: 'asc' }, { order: { number: 'asc' } }],
+    });
+  }
+
+  private itemFilters(filters: DashboardFilters): Prisma.OrderItemWhereInput {
     const statuses = this.valuesFromFilter(
       filters.statuses ?? filters.status,
       Object.values(OperationalStatus),
@@ -469,27 +516,154 @@ export class DashboardService {
     );
     const customerIds = this.idValues(filters.customers ?? filters.customerId);
     const productIds = this.idValues(filters.products ?? filters.productId);
+    return {
+      order: {
+        archivedAt: null,
+        ...(customerIds.length ? { customerId: { in: customerIds } } : {}),
+      },
+      ...(productIds.length ? { productId: { in: productIds } } : {}),
+      ...(categories.length
+        ? { product: { category: { in: categories } } }
+        : {}),
+      ...(statuses.length ? { status: { in: statuses } } : {}),
+      ...(filters.outsourced
+        ? { outsourced: filters.outsourced === 'true' }
+        : {}),
+    };
+  }
+
+  private async capacityOverview(filters: DashboardFilters) {
+    const { from, to } = this.range(filters);
+    const fromDay = filters.from ?? productionDay(from);
+    const toDay = filters.to ?? productionDay(to);
+    if (
+      !/^\d{4}-\d{2}-\d{2}$/.test(fromDay) ||
+      !/^\d{4}-\d{2}-\d{2}$/.test(toDay)
+    ) {
+      throw new BadRequestException('Informe datas no formato AAAA-MM-DD.');
+    }
+    const start = new Date(`${fromDay}T00:00:00Z`);
+    const end = new Date(`${toDay}T00:00:00Z`);
+    if (
+      !Number.isFinite(start.getTime()) ||
+      !Number.isFinite(end.getTime()) ||
+      start.toISOString().slice(0, 10) !== fromDay ||
+      end.toISOString().slice(0, 10) !== toDay ||
+      start > end ||
+      (end.getTime() - start.getTime()) / 86400000 > 3660
+    ) {
+      throw new BadRequestException(
+        'Selecione um período válido de até 10 anos.',
+      );
+    }
+    const [plan, exceptions] = await this.prisma.$transaction([
+      this.prisma.productionCapacityPlan.findUnique({
+        where: { id: 'global' },
+      }),
+      this.prisma.productionCapacityException.findMany({
+        where: { date: { gte: start, lte: end } },
+        orderBy: { date: 'asc' },
+      }),
+    ]);
+    if (!plan) return null;
+    const items = await this.findCapacityItems(filters);
+    const compatible = items.filter(
+      (item) => item.product.unit.trim().toUpperCase() === plan.unit,
+    );
+    const series = buildCapacitySeries({
+      from: fromDay,
+      to: toDay,
+      plan: { capacity: finite(plan.capacity), workingDays: plan.workingDays },
+      exceptions: exceptions.map((row) => ({
+        date: row.date.toISOString().slice(0, 10),
+        capacity: finite(row.capacity),
+      })),
+      items: compatible.map((item) => {
+        const completedAt =
+          item.status === 'COMPLETED'
+            ? (item.productionEnd ?? item.events[0]?.occurredAt)
+            : null;
+        return {
+          dueDate: (item.dueDate ?? item.order.dueDate)
+            .toISOString()
+            .slice(0, 10),
+          completedDate: completedAt ? productionDay(completedAt) : null,
+          quantity: finite(item.quantity),
+        };
+      }),
+    });
+    return {
+      ...series,
+      unit: plan.unit,
+      dailyCapacity: finite(plan.capacity),
+      workingDays: plan.workingDays,
+      excludedUnitItems: items.length - compatible.length,
+      missingCompletionDateItems: compatible.filter(
+        (item) =>
+          item.status === 'COMPLETED' &&
+          !item.productionEnd &&
+          !item.events.length,
+      ).length,
+      utilization:
+        series.summary.capacity > 0
+          ? (series.summary.planned / series.summary.capacity) * 100
+          : null,
+    };
+  }
+
+  private findCapacityItems(filters: DashboardFilters) {
+    const { from, to } = this.range(filters);
+    const fromDay = filters.from ?? productionDay(from);
+    const toDay = filters.to ?? productionDay(to);
+    const start = new Date(`${fromDay}T00:00:00Z`);
+    const end = new Date(`${toDay}T00:00:00Z`);
+    if (
+      !Number.isFinite(start.getTime()) ||
+      !Number.isFinite(end.getTime()) ||
+      start > end ||
+      (end.getTime() - start.getTime()) / 86400000 > 3660
+    ) {
+      throw new BadRequestException(
+        'Selecione um período válido de até 10 anos.',
+      );
+    }
+    const completedFrom = new Date(`${fromDay}T00:00:00-03:00`);
+    const completedTo = new Date(`${toDay}T23:59:59.999-03:00`);
     return this.prisma.orderItem.findMany({
       where: {
-        order: {
-          archivedAt: null,
-          ...(customerIds.length ? { customerId: { in: customerIds } } : {}),
-        },
-        OR: [
-          { dueDate: { gte: from, lte: to } },
-          { dueDate: null, order: { dueDate: { gte: from, lte: to } } },
+        AND: [
+          this.itemFilters(filters),
+          { status: { not: 'CANCELED' }, outsourced: false },
+          {
+            OR: [
+              { dueDate: { gte: start, lte: end } },
+              { dueDate: null, order: { dueDate: { gte: start, lte: end } } },
+              {
+                status: 'COMPLETED',
+                productionEnd: { gte: completedFrom, lte: completedTo },
+              },
+              {
+                status: 'COMPLETED',
+                productionEnd: null,
+                events: {
+                  some: {
+                    newStatus: 'COMPLETED',
+                    occurredAt: { gte: completedFrom, lte: completedTo },
+                  },
+                },
+              },
+            ],
+          },
         ],
-        ...(productIds.length ? { productId: { in: productIds } } : {}),
-        ...(categories.length
-          ? { product: { category: { in: categories } } }
-          : {}),
-        ...(statuses.length ? { status: { in: statuses } } : {}),
-        ...(filters.outsourced
-          ? { outsourced: filters.outsourced === 'true' }
-          : {}),
       },
-      include: dashboardItemInclude,
-      orderBy: [{ dueDate: 'asc' }, { order: { number: 'asc' } }],
+      include: {
+        ...dashboardItemInclude,
+        events: {
+          where: { newStatus: 'COMPLETED' },
+          orderBy: { occurredAt: 'desc' },
+          take: 1,
+        },
+      },
     });
   }
 

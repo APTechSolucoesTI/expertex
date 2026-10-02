@@ -277,6 +277,7 @@ model OrderItem {
   @@index([orderId])
   @@index([productId, status])
   @@index([status, dueDate])
+  @@index([productionEnd])
   @@map("order_items")
 }
 
@@ -351,6 +352,27 @@ model ProductionCapacity {
   @@unique([category, date])
   @@index([date])
   @@map("production_capacities")
+}
+
+model ProductionCapacityPlan {
+  id          String   @id @default("global") @db.VarChar(20)
+  capacity    Decimal  @db.Decimal(12, 3)
+  unit        String   @db.VarChar(20)
+  workingDays Int[]    @default([1, 2, 3, 4, 5]) @map("working_days")
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("production_capacity_plan")
+}
+
+model ProductionCapacityException {
+  id        String   @id @default(uuid()) @db.Uuid
+  date      DateTime @unique @db.Date
+  capacity  Decimal  @db.Decimal(12, 3)
+  note      String?  @db.VarChar(240)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(3)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("production_capacity_exceptions")
 }
 
 model AuditLog {

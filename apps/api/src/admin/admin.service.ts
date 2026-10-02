@@ -308,6 +308,137 @@ export class AdminService {
       orderBy: [{ date: 'asc' }, { category: 'asc' }],
     });
   }
+  async capacityConfig() {
+    const [plan, exceptions, legacy] = await this.prisma.$transaction([
+      this.prisma.productionCapacityPlan.findUnique({
+        where: { id: 'global' },
+      }),
+      this.prisma.productionCapacityException.findMany({
+        orderBy: { date: 'desc' },
+      }),
+      this.prisma.productionCapacity.findMany({ orderBy: { date: 'desc' } }),
+    ]);
+    return {
+      plan: plan ? { ...plan, capacity: Number(plan.capacity) } : null,
+      exceptions: exceptions.map((row) => ({
+        ...row,
+        capacity: Number(row.capacity),
+      })),
+      legacy: legacy.map((row) => ({ ...row, capacity: Number(row.capacity) })),
+    };
+  }
+  saveDailyCapacity(
+    data: { capacity: number; unit: string; workingDays: number[] },
+    userId: string,
+  ) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        const oldValue = await tx.productionCapacityPlan.findUnique({
+          where: { id: 'global' },
+        });
+        if (
+          oldValue &&
+          oldValue.unit !== data.unit &&
+          (await tx.productionCapacityException.count())
+        ) {
+          throw new BadRequestException(
+            'Remova as exceções antes de mudar a unidade. Não é possível converter quantidades automaticamente.',
+          );
+        }
+        const plan = await tx.productionCapacityPlan.upsert({
+          where: { id: 'global' },
+          update: data,
+          create: { id: 'global', ...data },
+        });
+        await tx.auditLog.create({
+          data: {
+            userId,
+            action: 'SET_DAILY_CAPACITY',
+            entity: 'ProductionCapacityPlan',
+            entityId: 'global',
+            oldValue: oldValue
+              ? {
+                  capacity: Number(oldValue.capacity),
+                  unit: oldValue.unit,
+                  workingDays: oldValue.workingDays,
+                }
+              : undefined,
+            newValue: data,
+          },
+        });
+        return { ...plan, capacity: Number(plan.capacity) };
+      },
+      { isolationLevel: 'Serializable' },
+    );
+  }
+  saveCapacityException(
+    data: { date: string; capacity: number; note?: string },
+    userId: string,
+  ) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        if (
+          !(await tx.productionCapacityPlan.findUnique({
+            where: { id: 'global' },
+          }))
+        ) {
+          throw new BadRequestException(
+            'Defina a capacidade diária padrão antes de cadastrar uma exceção.',
+          );
+        }
+        const date = new Date(`${data.date}T00:00:00.000Z`);
+        const oldValue = await tx.productionCapacityException.findUnique({
+          where: { date },
+        });
+        const exception = await tx.productionCapacityException.upsert({
+          where: { date },
+          update: { capacity: data.capacity, note: data.note ?? null },
+          create: { date, capacity: data.capacity, note: data.note },
+        });
+        await tx.auditLog.create({
+          data: {
+            userId,
+            action: 'SET_CAPACITY_EXCEPTION',
+            entity: 'ProductionCapacityException',
+            entityId: exception.id,
+            oldValue: oldValue
+              ? {
+                  date: data.date,
+                  capacity: Number(oldValue.capacity),
+                  note: oldValue.note,
+                }
+              : undefined,
+            newValue: data,
+          },
+        });
+        return { ...exception, capacity: Number(exception.capacity) };
+      },
+      { isolationLevel: 'Serializable' },
+    );
+  }
+  removeCapacityException(id: string, userId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const oldValue = await tx.productionCapacityException.findUnique({
+        where: { id },
+      });
+      if (!oldValue) throw new NotFoundException('Exceção não encontrada.');
+      await tx.productionCapacityException.delete({ where: { id } });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'REMOVE_CAPACITY_EXCEPTION',
+          entity: 'ProductionCapacityException',
+          entityId: id,
+          oldValue: {
+            date: oldValue.date.toISOString().slice(0, 10),
+            capacity: Number(oldValue.capacity),
+            note: oldValue.note,
+          },
+        },
+      });
+      return { removed: true };
+    });
+  }
   saveCapacity(data: {
     category: 'CURTAIN' | 'BLIND' | 'HARDWARE';
     date: string;

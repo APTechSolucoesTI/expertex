@@ -6,6 +6,7 @@ import {
   Param,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { z } from 'zod';
@@ -33,6 +34,24 @@ const capacitySchema = z.object({
   date: z.string(),
   capacity: z.coerce.number().positive(),
   unit: z.string().min(1),
+});
+const dailyCapacitySchema = z.object({
+  capacity: z.coerce.number().positive().max(999999999.999).multipleOf(0.001),
+  unit: z.string().trim().toUpperCase().min(1).max(20),
+  workingDays: z
+    .array(z.number().int().min(0).max(6))
+    .min(1)
+    .max(7)
+    .refine((days) => new Set(days).size === days.length),
+});
+const capacityExceptionSchema = z.object({
+  date: z.iso.date(),
+  capacity: z.coerce
+    .number()
+    .nonnegative()
+    .max(999999999.999)
+    .multipleOf(0.001),
+  note: z.string().trim().max(240).optional(),
 });
 const skuFamilySchema = z.object({
   name: z.string().trim().min(2).max(120),
@@ -129,6 +148,37 @@ export class AdminController {
   }
   @Get('capacities') @RequirePermissions('pcp:view') capacities() {
     return this.service.capacities();
+  }
+  @Get('capacities/config')
+  @RequirePermissions('settings:view')
+  capacityConfig() {
+    return this.service.capacityConfig();
+  }
+  @Put('capacities/default')
+  @RequirePermissions('settings:edit')
+  saveDailyCapacity(
+    @Body(new ZodPipe(dailyCapacitySchema))
+    body: z.infer<typeof dailyCapacitySchema>,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.saveDailyCapacity(body, user.id);
+  }
+  @Post('capacities/exceptions')
+  @RequirePermissions('settings:edit')
+  saveCapacityException(
+    @Body(new ZodPipe(capacityExceptionSchema))
+    body: z.infer<typeof capacityExceptionSchema>,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.saveCapacityException(body, user.id);
+  }
+  @Delete('capacities/exceptions/:id')
+  @RequirePermissions('settings:edit')
+  removeCapacityException(
+    @Param('id', new ZodPipe(z.string().uuid())) id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.removeCapacityException(id, user.id);
   }
   @Post('capacities') @RequirePermissions('settings:edit') saveCapacity(
     @Body(new ZodPipe(capacitySchema)) body: z.infer<typeof capacitySchema>,

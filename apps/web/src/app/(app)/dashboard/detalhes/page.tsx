@@ -48,6 +48,16 @@ import type {
 } from "@/lib/types";
 
 const metricInfo: Record<string, { title: string; description: string }> = {
+  capacityPlanned: {
+    title: "Carga prevista da fábrica",
+    description:
+      "OPs próprias pelo prazo do item, na unidade da capacidade geral. Cancelados e terceirizados não entram.",
+  },
+  capacityProduced: {
+    title: "Produção realizada da fábrica",
+    description:
+      "OPs próprias pela data real de conclusão, na unidade da capacidade geral. Cancelados e terceirizados não entram.",
+  },
   all: {
     title: "Base analítica da produção",
     description:
