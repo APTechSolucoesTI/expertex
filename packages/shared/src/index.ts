@@ -62,6 +62,9 @@ export const listQuerySchema = z.object({
   sortKey: z.string().trim().optional(),
   sortDirection: z.enum(["asc", "desc"]).default("asc"),
   status: z.string().trim().optional(),
+  view: z
+    .enum(["production", "third-parties", "canceled", "calendar"])
+    .optional(),
   category: z.enum(productCategories).optional(),
   from: z.string().date().optional(),
   to: z.string().date().optional(),
@@ -106,40 +109,59 @@ export const materialSchema = z.object({
   notes: z.string().trim().max(2000).optional().or(z.literal("")),
   active: z.boolean().default(true),
 });
-export const orderSchema = z.object({
-  number: z.string().trim().min(1).max(80),
-  customerId: z.string().uuid(),
-  releaseDate: z.coerce.date(),
-  dueDate: z.coerce.date(),
-  notes: z.string().trim().max(4000).optional().or(z.literal("")),
-  items: z
-    .array(
-      z
-        .object({
-          productId: z.string().uuid(),
-          quantity: z.coerce.number().positive(),
-          unitValue: z.coerce.number().nonnegative().default(0),
-          dueDate: z.coerce.date().optional(),
-          outsourced: z.boolean().default(false),
-          thirdPartyId: z.string().uuid().optional().or(z.literal("")),
-          notes: z.string().trim().max(2000).optional().or(z.literal("")),
-          materials: z
-            .array(
-              z.object({
-                materialId: z.string().uuid(),
-                quantity: z.coerce.number().positive(),
-                unit: z.string().min(1),
-              }),
-            )
-            .default([]),
-        })
-        .refine((item) => !item.outsourced || Boolean(item.thirdPartyId), {
-          path: ["thirdPartyId"],
-          message: "Selecione o terceiro responsável.",
-        }),
-    )
-    .min(1),
-});
+export const orderSchema = z
+  .object({
+    number: z.string().trim().min(1).max(80),
+    customerId: z.string().uuid(),
+    releaseDate: z.coerce.date(),
+    dueDate: z.coerce.date(),
+    notes: z.string().trim().max(4000).optional().or(z.literal("")),
+    items: z
+      .array(
+        z
+          .object({
+            productId: z.string().uuid(),
+            quantity: z.coerce.number().positive(),
+            unitValue: z.coerce.number().nonnegative().default(0),
+            dueDate: z.preprocess(
+              (value) => (value === "" ? undefined : value),
+              z.coerce.date().optional(),
+            ),
+            outsourced: z.boolean().default(false),
+            thirdPartyId: z.string().uuid().optional().or(z.literal("")),
+            notes: z.string().trim().max(2000).optional().or(z.literal("")),
+            materials: z
+              .array(
+                z.object({
+                  materialId: z.string().uuid(),
+                  quantity: z.coerce.number().positive(),
+                  unit: z.string().min(1),
+                }),
+              )
+              .default([]),
+          })
+          .refine((item) => !item.outsourced || Boolean(item.thirdPartyId), {
+            path: ["thirdPartyId"],
+            message: "Selecione o terceiro responsável.",
+          }),
+      )
+      .min(1),
+  })
+  .superRefine((order, ctx) => {
+    const outsourced = order.items.filter((item) => item.outsourced);
+    if (
+      outsourced.length &&
+      (outsourced.length !== order.items.length ||
+        new Set(outsourced.map((item) => item.thirdPartyId)).size !== 1)
+    ) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["items", 0, "thirdPartyId"],
+        message:
+          "A terceirização deve abranger a ordem inteira, com o mesmo terceiro.",
+      });
+    }
+  });
 export const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
@@ -149,7 +171,7 @@ export const statusLabels: Record<OperationalStatus, string> = {
   RELEASED: "Liberado",
   IN_PRODUCTION: "Em produção",
   OUTSOURCED: "Terceirizado",
-  COMPLETED: "Concluído",
+  COMPLETED: "Finalizado",
   CANCELED: "Cancelado",
 };
 
@@ -189,4 +211,45 @@ export function getDomainLabel(value?: string | null, fallback = "—") {
 
 export function getProductionOriginLabel(outsourced: boolean) {
   return outsourced ? "Terceirizada" : "Produção própria";
+}
+
+export const productionLanes = [
+  ["WAITING", "Aguardando"],
+  ["RELEASED", "Liberado"],
+  ["IN_PRODUCTION", "Em produção"],
+  ["COMPLETED", "Finalizado"],
+  ["BILLED", "Faturado"],
+] as const;
+export const outsourcingLanes = [
+  ["SENT", "Enviado"],
+  ["RECEIVED", "Recebido novamente"],
+  ["BILLED", "Faturado"],
+] as const;
+
+export function productionStage(
+  status: OperationalStatus,
+  quantity: number,
+  billedQuantity: number,
+) {
+  return status === "COMPLETED" && billedQuantity >= quantity
+    ? "BILLED"
+    : status;
+}
+
+export function outsourcingStage(
+  items: Array<{
+    status: OperationalStatus;
+    quantity: number;
+    billedQuantity: number;
+  }>,
+) {
+  const active = items.filter((item) => item.status !== "CANCELED");
+  if (
+    active.length &&
+    active.every((item) => item.billedQuantity >= item.quantity)
+  )
+    return "BILLED";
+  if (active.length && active.every((item) => item.status === "COMPLETED"))
+    return "RECEIVED";
+  return "SENT";
 }

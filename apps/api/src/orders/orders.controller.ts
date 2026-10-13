@@ -114,4 +114,20 @@ export class OrdersController {
   ) {
     return this.service.cancel(id, user.id);
   }
+  @Post(':id/outsource')
+  @RequirePermissions('orders:change_production')
+  outsource(
+    @Param('id') id: string,
+    @Body(new ZodPipe(z.object({ thirdPartyId: z.string().uuid() })))
+    body: { thirdPartyId: string },
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.outsource(id, body.thirdPartyId, user.id);
+  }
+  @Post(':id/receive') @RequirePermissions('orders:change_production') receive(
+    @Param('id') id: string,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.receive(id, user.id);
+  }
 }

@@ -28,7 +28,7 @@ import {
   Search,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DataState, LoadingState } from "@/components/data-state";
 import {
   MultiCombobox,
@@ -47,15 +47,12 @@ import { api, formatDate, formatNumber } from "@/lib/api";
 import type { ListResult, Order, OrderItem, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const lanes = [
-  ["WAITING", "Aguardando"],
-  ["RELEASED", "Liberado"],
-  ["IN_PRODUCTION", "Em produção"],
-  ["OUTSOURCED", "Terceirizado"],
-  ["COMPLETED", "Concluído"],
-  ["CANCELED", "Cancelado"],
-] as const;
+import { productionLanes } from "@expertex/shared";
+import { OutsourcingBoard } from "@/components/outsourcing-board";
+import { OrderViewPagination } from "@/components/order-view-pagination";
+import { fetchCalendarOrders } from "@/lib/order-views";
 
+const lanes = productionLanes;
 const statusOptions: ComboboxOption[] = lanes.map(([value, label]) => ({
   value,
   label,
@@ -64,6 +61,8 @@ const statusOptions: ComboboxOption[] = lanes.map(([value, label]) => ({
 export default function OrdersPage() {
   const [tab, setTab] = useState("kanban");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [statuses, setStatuses] = useState<string[]>([]);
@@ -72,7 +71,14 @@ export default function OrdersPage() {
   );
   const params = useMemo(() => {
     const next = new URLSearchParams({
-      pageSize: "100",
+      page: String(page),
+      pageSize: String(pageSize),
+      view:
+        tab === "third-parties"
+          ? "third-parties"
+          : tab === "canceled"
+            ? "canceled"
+            : "production",
       search,
       sortDirection: "desc",
     });
@@ -80,7 +86,7 @@ export default function OrdersPage() {
     if (to) next.set("to", to);
     if (statuses.length) next.set("status", statuses.join(","));
     return next;
-  }, [from, search, statuses, to]);
+  }, [from, search, statuses, to, tab, page, pageSize]);
   const query = useQuery({
     queryKey: ["orders-production", params.toString()],
     queryFn: () => api<ListResult<Order>>(`/orders?${params}`),
@@ -105,9 +111,16 @@ export default function OrdersPage() {
   }, [calendarEnd, calendarStart, search, statuses]);
   const calendarQuery = useQuery({
     queryKey: ["orders-production-calendar", calendarParams.toString()],
-    queryFn: () => api<ListResult<Order>>(`/orders?${calendarParams}`),
+    queryFn: () => fetchCalendarOrders(calendarParams),
     enabled: tab === "calendar",
   });
+  useEffect(() => {
+    if (
+      query.data &&
+      page > Math.max(1, Math.ceil(query.data.total / pageSize))
+    )
+      setPage(Math.max(1, Math.ceil(query.data.total / pageSize)));
+  }, [query.data, page, pageSize]);
   const orders = useMemo(() => query.data?.items ?? [], [query.data?.items]);
   const canCreate =
     userQuery.data?.permissions.includes("orders:create") ?? false;
@@ -145,12 +158,12 @@ export default function OrdersPage() {
           icon={Factory}
         />
         <Metric
-          label="Itens em acompanhamento"
+          label="Itens nesta página"
           value={formatNumber(metrics.quantity, 1)}
           icon={PackageOpen}
         />
         <Metric
-          label="Ordens com atraso"
+          label="Ordens com atraso nesta página"
           value={formatNumber(metrics.overdue)}
           icon={AlertTriangle}
           danger
@@ -162,7 +175,11 @@ export default function OrdersPage() {
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              aria-label="Buscar OS, cliente ou produto"
               placeholder="Buscar OS, cliente ou produto…"
               className="h-9 pl-9"
             />
@@ -173,7 +190,10 @@ export default function OrdersPage() {
               aria-label="Prazo maior ou igual a"
               type="date"
               value={from}
-              onChange={(event) => setFrom(event.target.value)}
+              onChange={(event) => {
+                setFrom(event.target.value);
+                setPage(1);
+              }}
               className="h-9 w-36 text-foreground"
             />
           </label>
@@ -184,17 +204,25 @@ export default function OrdersPage() {
               type="date"
               value={to}
               min={from || undefined}
-              onChange={(event) => setTo(event.target.value)}
+              onChange={(event) => {
+                setTo(event.target.value);
+                setPage(1);
+              }}
               className="h-9 w-36 text-foreground"
             />
           </label>
-          <MultiCombobox
-            label="Status"
-            options={statusOptions}
-            value={statuses}
-            onChange={setStatuses}
-            className="w-44"
-          />
+          {tab !== "third-parties" && tab !== "canceled" && (
+            <MultiCombobox
+              label="Status"
+              options={statusOptions}
+              value={statuses}
+              onChange={(next) => {
+                setStatuses(next);
+                setPage(1);
+              }}
+              className="w-44"
+            />
+          )}
           {(from || to || statuses.length > 0) && (
             <Button
               variant="ghost"
@@ -204,6 +232,7 @@ export default function OrdersPage() {
                 setFrom("");
                 setTo("");
                 setStatuses([]);
+                setPage(1);
               }}
             >
               <FilterX className="size-4" /> Limpar filtros
@@ -219,15 +248,24 @@ export default function OrdersPage() {
           action={{ label: "Tentar novamente", onClick: () => query.refetch() }}
         />
       ) : (
-        <Tabs value={tab} onValueChange={setTab}>
+        <Tabs
+          value={tab}
+          onValueChange={(next) => {
+            setTab(next);
+            setStatuses([]);
+            setPage(1);
+          }}
+        >
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <TabsList>
+            <TabsList className="h-auto max-w-full flex-wrap justify-start gap-1">
               <TabsTrigger value="kanban">
                 <Columns3 /> Kanban
               </TabsTrigger>
               <TabsTrigger value="list">
                 <List /> Lista operacional
               </TabsTrigger>
+              <TabsTrigger value="third-parties">Terceiros</TabsTrigger>
+              <TabsTrigger value="canceled">Cancelados</TabsTrigger>
               <TabsTrigger value="calendar">
                 <CalendarDays /> Agenda
               </TabsTrigger>
@@ -236,10 +274,37 @@ export default function OrdersPage() {
               Priorização e mudança de etapas são gerenciadas pelo PCP.
             </p>
           </div>
+          {tab !== "calendar" && (
+            <OrderViewPagination
+              page={page}
+              pageSize={pageSize}
+              total={query.data?.total ?? 0}
+              pending={query.isFetching}
+              onPage={setPage}
+              onPageSize={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
+          )}
           <TabsContent value="kanban">
-            <ProductionKanban orders={orders} />
+            <ProductionKanban
+              orders={orders.map((order) => ({
+                ...order,
+                items: order.items.filter(
+                  (item) =>
+                    !statuses.length || statuses.includes(item.boardStage),
+                ),
+              }))}
+            />
           </TabsContent>
           <TabsContent value="list">
+            <ProductionList orders={orders} />
+          </TabsContent>
+          <TabsContent value="third-parties">
+            <OutsourcingBoard orders={orders} />
+          </TabsContent>
+          <TabsContent value="canceled">
             <ProductionList orders={orders} />
           </TabsContent>
           <TabsContent value="calendar">
@@ -252,6 +317,19 @@ export default function OrdersPage() {
               onRetry={() => calendarQuery.refetch()}
             />
           </TabsContent>
+          {tab !== "calendar" && (
+            <OrderViewPagination
+              page={page}
+              pageSize={pageSize}
+              total={query.data?.total ?? 0}
+              pending={query.isFetching}
+              onPage={setPage}
+              onPageSize={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
+          )}
         </Tabs>
       )}
     </>
@@ -294,7 +372,9 @@ function Metric({
 
 function ProductionKanban({ orders }: { orders: Order[] }) {
   const items = orders.flatMap((order) =>
-    order.items.map((item) => ({ order, item })),
+    order.items
+      .filter((item) => item.status !== "CANCELED")
+      .map((item) => ({ order, item })),
   );
   if (!items.length)
     return (
@@ -306,19 +386,21 @@ function ProductionKanban({ orders }: { orders: Order[] }) {
     );
   return (
     <div className="overflow-x-auto pb-4">
-      <div className="grid min-w-max grid-cols-6 gap-3">
+      <div className="grid min-w-[1100px] grid-cols-5 gap-3">
         {lanes.map(([status, label]) => {
-          const laneItems = items.filter((row) => row.item.status === status);
+          const laneItems = items.filter(
+            (row) => row.item.boardStage === status,
+          );
           return (
             <section
               key={status}
-              className="w-[286px] rounded-lg bg-muted/60 p-2"
+              className="min-w-0 rounded-lg bg-muted/60 p-2"
             >
               <header className="mb-2 flex items-center justify-between px-1 py-2">
                 <span className="text-xs font-semibold uppercase tracking-wider">
                   {label}
                 </span>
-                <span className="rounded bg-card px-2 py-0.5 text-[11px] tabular">
+                <span className="rounded bg-card px-2 py-0.5 text-xs tabular">
                   {laneItems.length}
                 </span>
               </header>
@@ -337,13 +419,13 @@ function ProductionKanban({ orders }: { orders: Order[] }) {
                     <p className="mt-2 truncate text-xs font-semibold">
                       {order.customer.name}
                     </p>
-                    <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
+                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                       {item.product.description}
                     </p>
                     <div className="mt-3">
                       <ItemStatusSummary item={item} compact />
                     </div>
-                    <div className="mt-3 flex items-center justify-between border-t pt-2 text-[11px]">
+                    <div className="mt-3 flex items-center justify-between border-t pt-2 text-xs">
                       <span>{formatNumber(item.quantity, 1)} itens</span>
                       <span className="tabular">
                         {formatDate(item.dueDate)}
@@ -352,7 +434,7 @@ function ProductionKanban({ orders }: { orders: Order[] }) {
                   </Link>
                 ))}
                 {!laneItems.length && (
-                  <div className="grid min-h-24 place-items-center rounded-md border border-dashed text-[11px] text-muted-foreground">
+                  <div className="grid min-h-24 place-items-center rounded-md border border-dashed text-xs text-muted-foreground">
                     Nenhum item
                   </div>
                 )}
@@ -390,7 +472,7 @@ function ProductionList({ orders }: { orders: Order[] }) {
               <p className="truncate text-xs font-semibold">
                 {order.customer.name}
               </p>
-              <p className="truncate text-[11px] text-muted-foreground">
+              <p className="truncate text-xs text-muted-foreground">
                 {order.items.map((item) => item.product.description).join(", ")}
               </p>
             </div>
@@ -435,7 +517,9 @@ function ProductionCalendar({
     [end, start],
   );
   const entries = orders.flatMap((order) =>
-    order.items.map((item) => ({ order, item })),
+    order.items
+      .filter((item) => item.status !== "CANCELED")
+      .map((item) => ({ order, item })),
   );
   return (
     <Card className="gap-0 overflow-hidden py-0 shadow-card">

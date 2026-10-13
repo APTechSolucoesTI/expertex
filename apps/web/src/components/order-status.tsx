@@ -16,6 +16,7 @@ const operationalPriority = [
   "IN_PRODUCTION",
   "OUTSOURCED",
   "COMPLETED",
+  "BILLED",
   "CANCELED",
 ] as const;
 
@@ -66,7 +67,19 @@ export function ItemStatusSummary({
 }) {
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-      <StatusBadge status={item.status} />
+      <StatusBadge
+        status={
+          item.outsourced
+            ? item.boardStage === "BILLED"
+              ? "BILLED"
+              : item.status === "COMPLETED"
+                ? "RECEIVED"
+                : item.status === "CANCELED"
+                  ? "CANCELED"
+                  : "SENT"
+            : item.boardStage
+        }
+      />
       <DeadlineIndicator
         status={item.deadlineStatus}
         delayBusinessDays={item.delayBusinessDays}
@@ -81,8 +94,8 @@ export function OrderStatusSummary({ order }: { order: Order }) {
   const groups = new Map<string, { count: number; maxDelay: number }>();
   for (const item of order.items) {
     operationalGroups.set(
-      item.status,
-      (operationalGroups.get(item.status) ?? 0) + 1,
+      item.boardStage,
+      (operationalGroups.get(item.boardStage) ?? 0) + 1,
     );
     if (item.status === "CANCELED" || item.deadlineStatus === "CANCELED")
       continue;
@@ -97,15 +110,19 @@ export function OrderStatusSummary({ order }: { order: Order }) {
   }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-      {operationalPriority
-        .filter((status) => operationalGroups.has(status))
-        .map((status) => (
-          <StatusBadge
-            key={status}
-            status={status}
-            label={`${getDomainLabel(status)}${order.items.length > 1 ? ` (${operationalGroups.get(status)})` : ""}`}
-          />
-        ))}
+      {order.outsourced && order.operationalStatus !== "CANCELED" ? (
+        <StatusBadge status={order.outsourcingStage} />
+      ) : (
+        operationalPriority
+          .filter((status) => operationalGroups.has(status))
+          .map((status) => (
+            <StatusBadge
+              key={status}
+              status={status}
+              label={`${getDomainLabel(status)}${order.items.length > 1 ? ` (${operationalGroups.get(status)})` : ""}`}
+            />
+          ))
+      )}
       {deadlinePriority
         .filter((status) => groups.has(status))
         .map((status) => {

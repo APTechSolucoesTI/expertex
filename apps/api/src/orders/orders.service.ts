@@ -5,7 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { OperationalStatus, Prisma } from '@prisma/client';
-import type { ListQuery } from '@expertex/shared';
+import {
+  productionStage,
+  outsourcingStage,
+  type ListQuery,
+} from '@expertex/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   aggregateOrderStatus,
@@ -37,6 +41,7 @@ type OrderInput = {
 const detailInclude = {
   customer: true,
   items: {
+    orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
     include: {
       product: true,
       materials: { include: { material: true } },
@@ -54,11 +59,14 @@ const detailInclude = {
 export class OrdersService {
   constructor(private readonly prisma: PrismaService) {}
   async list(query: ListQuery, canViewFinancial = false) {
-    const statuses = (query.status ?? '')
-      .split(',')
-      .filter((status): status is OperationalStatus =>
-        Object.values(OperationalStatus).includes(status as OperationalStatus),
-      );
+    const statuses = (query.status ?? '').split(',').filter(Boolean);
+    if (
+      statuses.some(
+        (status) =>
+          ![...Object.values(OperationalStatus), 'BILLED'].includes(status),
+      )
+    )
+      throw new BadRequestException('Etapa de produção inválida.');
     const from = query.from ? new Date(`${query.from}T00:00:00`) : undefined;
     const to = query.to ? new Date(`${query.to}T23:59:59.999`) : undefined;
     const dueDateFilter: Prisma.DateTimeFilter = {
@@ -66,10 +74,46 @@ export class OrdersService {
       ...(to ? { lte: to } : {}),
     };
     const itemFilter: Prisma.OrderItemWhereInput = {
-      ...(statuses.length ? { status: { in: statuses } } : {}),
+      ...(statuses.length
+        ? {
+            OR: statuses.map((status): Prisma.OrderItemWhereInput =>
+              status === 'BILLED'
+                ? {
+                    status: 'COMPLETED',
+                    billedQuantity: {
+                      gte: this.prisma.orderItem.fields.quantity,
+                    },
+                  }
+                : status === 'COMPLETED' && query.view === 'production'
+                  ? {
+                      status: 'COMPLETED',
+                      billedQuantity: {
+                        lt: this.prisma.orderItem.fields.quantity,
+                      },
+                    }
+                  : { status: status as OperationalStatus },
+            ),
+          }
+        : {}),
       ...(query.category ? { product: { category: query.category } } : {}),
     };
     const conditions: Prisma.OrderWhereInput[] = [];
+    if (query.view === 'production')
+      conditions.push({
+        items: {
+          none: { outsourced: true },
+          some: { status: { not: 'CANCELED' } },
+        },
+      });
+    if (query.view === 'third-parties')
+      conditions.push(
+        { items: { some: { outsourced: true } } },
+        { items: { some: { status: { not: 'CANCELED' } } } },
+      );
+    if (query.view === 'canceled')
+      conditions.push({ items: { every: { status: 'CANCELED' }, some: {} } });
+    if (query.view === 'calendar')
+      conditions.push({ items: { some: { status: { not: 'CANCELED' } } } });
     if (from || to) {
       conditions.push({
         OR: [
@@ -121,7 +165,7 @@ export class OrdersService {
         include: detailInclude,
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
-        orderBy,
+        orderBy: [orderBy, { id: 'asc' }],
       }),
       this.prisma.order.count({ where }),
     ]);
@@ -146,6 +190,15 @@ export class OrdersService {
     userId?: string,
     canSetFinancialValues = false,
   ) {
+    const outsourcedItems = data.items.filter((item) => item.outsourced);
+    if (
+      outsourcedItems.length &&
+      (outsourcedItems.length !== data.items.length ||
+        new Set(outsourcedItems.map((item) => item.thirdPartyId)).size !== 1)
+    )
+      throw new BadRequestException(
+        'A terceirização deve abranger a ordem inteira, com o mesmo terceiro.',
+      );
     if (data.dueDate < data.releaseDate)
       throw new BadRequestException(
         'O prazo não pode ser anterior à liberação.',
@@ -195,6 +248,7 @@ export class OrdersService {
                       create: {
                         thirdPartyId: item.thirdPartyId,
                         supplier: thirdPartyNames.get(item.thirdPartyId),
+                        sentAt: new Date(),
                       },
                     },
                   }
@@ -242,11 +296,27 @@ export class OrdersService {
     canCancel = false,
     thirdPartyId?: string,
   ) {
+    if (next === 'OUTSOURCED') {
+      const target = await this.prisma.orderItem.findUnique({
+        where: { id: itemId },
+        select: { orderId: true },
+      });
+      if (!target) throw new NotFoundException('Item não encontrado.');
+      if (!thirdPartyId)
+        throw new BadRequestException('Selecione o terceiro responsável.');
+      return this.outsource(target.orderId, thirdPartyId, userId);
+    }
     const item = await this.prisma.orderItem.findUnique({
       where: { id: itemId },
       include: { outsourcing: true },
     });
     if (!item) throw new NotFoundException('Item não encontrado.');
+    if (item.outsourced && next === 'COMPLETED')
+      return this.receive(item.orderId, userId);
+    if (item.outsourced && next === 'IN_PRODUCTION')
+      throw new BadRequestException(
+        'Ordens terceirizadas são acompanhadas na aba Terceiros.',
+      );
     if ((next === 'CANCELED' || item.status === 'CANCELED') && !canCancel)
       throw new ForbiddenException(
         'Somente o administrativo pode cancelar ou reabrir uma ordem.',
@@ -261,22 +331,6 @@ export class OrdersService {
     };
     if (!allowed[item.status].includes(next))
       throw new BadRequestException('Transição de produção não permitida.');
-    let thirdParty: { id: string; name: string } | null = null;
-    if (next === 'OUTSOURCED') {
-      const selectedId = thirdPartyId ?? item.outsourcing?.thirdPartyId;
-      if (!selectedId)
-        throw new BadRequestException(
-          'Selecione o terceiro antes de terceirizar o item.',
-        );
-      thirdParty = await this.prisma.thirdParty.findFirst({
-        where: { id: selectedId, active: true },
-        select: { id: true, name: true },
-      });
-      if (!thirdParty)
-        throw new BadRequestException(
-          'O terceiro selecionado está inativo ou não existe.',
-        );
-    }
     return this.prisma.$transaction(async (tx) => {
       const now = new Date();
       const updated = await tx.orderItem.update({
@@ -291,20 +345,9 @@ export class OrdersService {
               : next === 'IN_PRODUCTION'
                 ? null
                 : undefined,
-          outsourced: next === 'OUTSOURCED' ? true : item.outsourced,
+          outsourced: item.outsourced,
         },
       });
-      if (thirdParty) {
-        await tx.outsourcing.upsert({
-          where: { orderItemId: itemId },
-          update: { thirdPartyId: thirdParty.id, supplier: thirdParty.name },
-          create: {
-            orderItemId: itemId,
-            thirdPartyId: thirdParty.id,
-            supplier: thirdParty.name,
-          },
-        });
-      }
       await tx.productionEvent.create({
         data: {
           orderItemId: itemId,
@@ -327,6 +370,140 @@ export class OrdersService {
       return updated;
     });
   }
+  async outsource(id: string, thirdPartyId: string, userId?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const order = await tx.order.findFirst({
+        where: { id, archivedAt: null },
+        include: { items: true },
+      });
+      if (!order) throw new NotFoundException('Ordem não encontrada.');
+      const active = order.items.filter((item) => item.status !== 'CANCELED');
+      if (
+        !active.length ||
+        active.some(
+          (item) =>
+            item.outsourced ||
+            !['WAITING', 'RELEASED', 'IN_PRODUCTION'].includes(item.status),
+        )
+      )
+        throw new BadRequestException(
+          'Somente ordens ainda em produção interna podem ser terceirizadas.',
+        );
+      const party = await tx.thirdParty.findFirst({
+        where: { id: thirdPartyId, active: true },
+        select: { id: true, name: true },
+      });
+      if (!party)
+        throw new BadRequestException(
+          'O terceiro selecionado está inativo ou não existe.',
+        );
+      const now = new Date();
+      for (const item of active) {
+        const updated = await tx.orderItem.updateMany({
+          where: { id: item.id, status: item.status, outsourced: false },
+          data: { status: 'OUTSOURCED', outsourced: true },
+        });
+        if (updated.count !== 1)
+          throw new BadRequestException(
+            'A ordem mudou. Atualize a página e tente novamente.',
+          );
+        await tx.outsourcing.upsert({
+          where: { orderItemId: item.id },
+          create: {
+            orderItemId: item.id,
+            thirdPartyId: party.id,
+            supplier: party.name,
+            sentAt: now,
+          },
+          update: {
+            thirdPartyId: party.id,
+            supplier: party.name,
+            sentAt: now,
+            returnedAt: null,
+          },
+        });
+        await tx.productionEvent.create({
+          data: {
+            orderItemId: item.id,
+            previousStatus: item.status,
+            newStatus: 'OUTSOURCED',
+            note: 'Ordem inteira enviada ao terceiro',
+            userId,
+          },
+        });
+      }
+      await tx.order.update({ where: { id }, data: { updatedById: userId } });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'OUTSOURCE_ORDER',
+          entity: 'Order',
+          entityId: id,
+          newValue: {
+            thirdPartyId: party.id,
+            items: active.length,
+            sentAt: now.toISOString(),
+          },
+        },
+      });
+      return { id, stage: 'SENT' };
+    });
+  }
+
+  async receive(id: string, userId?: string) {
+    return this.prisma.$transaction(async (tx) => {
+      const order = await tx.order.findFirst({
+        where: { id, archivedAt: null },
+        include: { items: true },
+      });
+      if (!order) throw new NotFoundException('Ordem não encontrada.');
+      const active = order.items.filter((item) => item.status !== 'CANCELED');
+      if (
+        !active.length ||
+        !active.some((item) => item.outsourced) ||
+        active.every((item) => item.status === 'COMPLETED')
+      )
+        throw new BadRequestException(
+          'Esta ordem não possui recebimento pendente de terceiro.',
+        );
+      const now = new Date();
+      for (const item of active.filter((item) => item.status !== 'COMPLETED')) {
+        const updated = await tx.orderItem.updateMany({
+          where: { id: item.id, status: item.status },
+          data: { status: 'COMPLETED', productionEnd: now },
+        });
+        if (updated.count !== 1)
+          throw new BadRequestException(
+            'A ordem mudou. Atualize a página e tente novamente.',
+          );
+        await tx.outsourcing.updateMany({
+          where: { orderItemId: item.id },
+          data: { returnedAt: now },
+        });
+        await tx.productionEvent.create({
+          data: {
+            orderItemId: item.id,
+            previousStatus: item.status,
+            newStatus: 'COMPLETED',
+            note: 'Recebido novamente do terceiro',
+            userId,
+          },
+        });
+      }
+      await tx.order.update({ where: { id }, data: { updatedById: userId } });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'RECEIVE_OUTSOURCING',
+          entity: 'Order',
+          entityId: id,
+          newValue: { returnedAt: now.toISOString() },
+        },
+      });
+      return { id, stage: 'RECEIVED' };
+    });
+  }
+
   async bill(
     itemId: string,
     quantity: number,
@@ -340,12 +517,28 @@ export class OrdersService {
       where: { id: itemId },
     });
     if (!item) throw new NotFoundException('Item não encontrado.');
-    const next = Number(item.billedQuantity) + quantity;
-    if (next > Number(item.quantity))
+    if (item.status === 'CANCELED')
+      throw new BadRequestException(
+        'Uma ordem cancelada não pode ser faturada.',
+      );
+    const next = item.billedQuantity.plus(quantity);
+    if (next.gt(item.quantity))
       throw new BadRequestException(
         'A quantidade faturada excede a quantidade do item.',
       );
     return this.prisma.$transaction(async (tx) => {
+      const claimed = await tx.orderItem.updateMany({
+        where: {
+          id: itemId,
+          billedQuantity: item.billedQuantity,
+          status: { not: 'CANCELED' },
+        },
+        data: { billedQuantity: next },
+      });
+      if (claimed.count !== 1)
+        throw new BadRequestException(
+          'O faturamento foi atualizado por outra pessoa. Atualize a ordem e tente novamente.',
+        );
       const entry = await tx.billingEntry.create({
         data: {
           orderItemId: itemId,
@@ -355,10 +548,6 @@ export class OrdersService {
           note,
         },
       });
-      await tx.orderItem.update({
-        where: { id: itemId },
-        data: { billedQuantity: next },
-      });
       await tx.auditLog.create({
         data: {
           userId,
@@ -366,7 +555,7 @@ export class OrdersService {
           entity: 'OrderItem',
           entityId: itemId,
           oldValue: { billedQuantity: Number(item.billedQuantity) },
-          newValue: { billedQuantity: next, amount },
+          newValue: { billedQuantity: Number(next), amount },
         },
       });
       return entry;
@@ -459,6 +648,7 @@ export class OrdersService {
           : null;
       return {
         ...item,
+        dueDate: item.dueDate ?? order.dueDate,
         quantity: Number(item.quantity),
         unitValue: Number(item.unitValue),
         billedQuantity: Number(item.billedQuantity),
@@ -478,6 +668,16 @@ export class OrdersService {
           Number(item.quantity),
           Number(item.billedQuantity),
         ),
+        boardStage:
+          item.outsourced &&
+          item.status !== 'CANCELED' &&
+          item.billedQuantity.gte(item.quantity)
+            ? 'BILLED'
+            : productionStage(
+                item.status,
+                Number(item.quantity),
+                Number(item.billedQuantity),
+              ),
         materials: item.materials.map((link) => ({
           ...link,
           quantity: Number(link.quantity),
@@ -495,6 +695,15 @@ export class OrdersService {
     return {
       ...order,
       financialAccess: canViewFinancial,
+      outsourced: items.some((item) => item.outsourced),
+      outsourcingStage: outsourcingStage(items),
+      boardStage:
+        items.filter((item) => item.status !== 'CANCELED').length &&
+        items
+          .filter((item) => item.status !== 'CANCELED')
+          .every((item) => item.boardStage === 'BILLED')
+          ? 'BILLED'
+          : aggregateOrderStatus(items.map((item) => item.status)),
       operationalStatus: aggregateOrderStatus(items.map((item) => item.status)),
       totalValue: canViewFinancial ? totalValue : null,
       totalQuantity: items.reduce((sum, item) => sum + item.quantity, 0),

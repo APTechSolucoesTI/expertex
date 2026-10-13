@@ -91,6 +91,18 @@ export default function NewOrderPage() {
       ],
     },
   });
+  const outsourced = form.watch("items.0.outsourced");
+  const thirdPartyId = form.watch("items.0.thirdPartyId") ?? "";
+  const setOutsourcing = (enabled: boolean, partyId: string) => {
+    form.getValues("items").forEach((_, index) => {
+      form.setValue(`items.${index}.outsourced`, enabled, {
+        shouldDirty: true,
+      });
+      form.setValue(`items.${index}.thirdPartyId`, enabled ? partyId : "", {
+        shouldDirty: true,
+      });
+    });
+  };
   const items = useFieldArray({ control: form.control, name: "items" });
   const submit = form.handleSubmit(async (values) => {
     try {
@@ -183,6 +195,37 @@ export default function NewOrderPage() {
             </div>
           </CardContent>
         </Card>
+        <Card className="shadow-card">
+          <CardHeader>
+            <CardTitle className="text-base">Execução da ordem</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <label className="flex min-h-11 items-center gap-2 text-sm">
+              <Checkbox
+                checked={outsourced}
+                onCheckedChange={(checked) =>
+                  setOutsourcing(checked === true, thirdPartyId)
+                }
+              />
+              Terceirizar a ordem inteira
+            </label>
+            <p className="text-sm text-muted-foreground">
+              A ordem terceirizada fica somente na aba Terceiros e mantém seu
+              prazo na agenda.
+            </p>
+            {outsourced && (
+              <Field
+                label="Terceiro responsável *"
+                error={form.formState.errors.items?.[0]?.thirdPartyId?.message}
+              >
+                <ThirdPartyPicker
+                  value={thirdPartyId}
+                  onChange={(id) => setOutsourcing(true, id)}
+                />
+              </Field>
+            )}
+          </CardContent>
+        </Card>
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-xl font-semibold">Itens da produção</h2>
@@ -198,8 +241,8 @@ export default function NewOrderPage() {
                 productId: "",
                 quantity: 1,
                 unitValue: 0,
-                outsourced: false,
-                thirdPartyId: "",
+                outsourced,
+                thirdPartyId,
                 notes: "",
                 materials: [],
               })
@@ -258,7 +301,7 @@ function OrderItemForm({
     control: form.control,
     name: `items.${index}.materials`,
   });
-  const outsourced = form.watch(`items.${index}.outsourced`);
+
   return (
     <Card className="shadow-card">
       <CardHeader className="flex-row items-center justify-between">
@@ -309,41 +352,7 @@ function OrderItemForm({
           <Field label="Prazo específico">
             <Input type="date" {...form.register(`items.${index}.dueDate`)} />
           </Field>
-          <label className="flex h-10 items-center gap-2 self-end rounded-md border px-3 text-sm">
-            <Controller
-              control={form.control}
-              name={`items.${index}.outsourced`}
-              render={({ field }) => (
-                <Checkbox
-                  checked={field.value}
-                  onCheckedChange={(checked) => {
-                    field.onChange(checked === true);
-                    if (!checked)
-                      form.setValue(`items.${index}.thirdPartyId`, "");
-                  }}
-                />
-              )}
-            />
-            Terceirizado
-          </label>
         </div>
-        {outsourced && (
-          <Field
-            label="Terceiro responsável *"
-            error={form.formState.errors.items?.[index]?.thirdPartyId?.message}
-          >
-            <Controller
-              control={form.control}
-              name={`items.${index}.thirdPartyId`}
-              render={({ field }) => (
-                <ThirdPartyPicker
-                  value={field.value ?? ""}
-                  onChange={field.onChange}
-                />
-              )}
-            />
-          </Field>
-        )}
         <Field label="Observação do item">
           <Input {...form.register(`items.${index}.notes`)} />
         </Field>

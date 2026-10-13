@@ -35,8 +35,18 @@ const map: Record<
       "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300",
     icon: Truck,
   },
+  SENT: {
+    label: "Enviado",
+    className: "bg-[var(--info-bg)] text-[var(--info-text)]",
+    icon: Truck,
+  },
+  RECEIVED: {
+    label: "Recebido novamente",
+    className: "bg-[var(--success-bg)] text-[var(--success-text)]",
+    icon: CheckCircle2,
+  },
   COMPLETED: {
-    label: "Concluído",
+    label: "Finalizado",
     className: "bg-[var(--success-bg)] text-[var(--success-text)]",
     icon: CheckCircle2,
   },
@@ -112,7 +122,10 @@ export function StatusBadge({
       )}
     >
       <Icon className="size-3" />
-      {label ?? getDomainLabel(status, item.label)}
+      {label ??
+        (status === "SENT" || status === "RECEIVED"
+          ? item.label
+          : getDomainLabel(status, item.label))}
     </span>
   );
 }

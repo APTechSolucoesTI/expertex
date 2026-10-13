@@ -56,6 +56,7 @@ export function ThirdPartyPicker({
           type="button"
           variant="outline"
           role="combobox"
+          aria-label="Terceiro responsável"
           aria-expanded={open}
           className="w-full justify-between font-normal"
         >

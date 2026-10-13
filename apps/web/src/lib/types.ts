@@ -11,6 +11,7 @@ export type OrderItem = {
   unitValue: number | null;
   billedQuantity: number | null;
   status: string;
+  boardStage: string;
   dueDate: string;
   productionStart?: string;
   productionEnd?: string;
@@ -60,6 +61,9 @@ export type Order = {
   createdAt?: string;
   updatedAt?: string;
   operationalStatus: string;
+  boardStage: string;
+  outsourced: boolean;
+  outsourcingStage: "SENT" | "RECEIVED" | "BILLED";
   financialAccess: boolean;
   totalValue: number | null;
   totalQuantity: number;

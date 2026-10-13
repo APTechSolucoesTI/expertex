@@ -278,6 +278,7 @@ model OrderItem {
   @@index([productId, status])
   @@index([status, dueDate])
   @@index([productionEnd])
+  @@index([outsourced, orderId, status])
   @@map("order_items")
 }
 

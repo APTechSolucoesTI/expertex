@@ -30,7 +30,7 @@ import {
   Workflow,
 } from "lucide-react";
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { DataState, LoadingState } from "@/components/data-state";
 import {
@@ -42,7 +42,6 @@ import {
   ItemStatusSummary,
   OrderStatusSummary,
 } from "@/components/order-status";
-import { ThirdPartyPicker } from "@/components/third-party-picker";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -59,14 +58,12 @@ import { api, formatCurrency, formatDate, formatNumber } from "@/lib/api";
 import type { ListResult, Order, OrderItem, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-const lanes = [
-  ["WAITING", "Aguardando"],
-  ["RELEASED", "Liberado"],
-  ["IN_PRODUCTION", "Em produção"],
-  ["OUTSOURCED", "Terceirizado"],
-  ["COMPLETED", "Concluído"],
-  ["CANCELED", "Cancelado"],
-] as const;
+import { productionLanes } from "@expertex/shared";
+import { OutsourcingBoard } from "@/components/outsourcing-board";
+import { OrderViewPagination } from "@/components/order-view-pagination";
+import { fetchCalendarOrders, invalidateOrderViews } from "@/lib/order-views";
+
+const lanes = productionLanes;
 const statusOptions: ComboboxOption[] = lanes.map(([value, label]) => ({
   value,
   label,
@@ -76,20 +73,25 @@ export default function PcpPage() {
   const qc = useQueryClient();
   const [tab, setTab] = useState("kanban");
   const [search, setSearch] = useState("");
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(10);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [statuses, setStatuses] = useState<string[]>([]);
   const [cancelTarget, setCancelTarget] = useState<Order | null>(null);
-  const [outsourceTarget, setOutsourceTarget] = useState<OrderItem | null>(
-    null,
-  );
-  const [thirdPartyId, setThirdPartyId] = useState("");
   const [calendarMonth, setCalendarMonth] = useState(() =>
     startOfMonth(new Date()),
   );
   const commonParams = useMemo(() => {
     const params = new URLSearchParams({
-      pageSize: "100",
+      page: String(page),
+      pageSize: String(pageSize),
+      view:
+        tab === "third-parties"
+          ? "third-parties"
+          : tab === "canceled"
+            ? "canceled"
+            : "production",
       search,
       sortDirection: "desc",
     });
@@ -97,7 +99,7 @@ export default function PcpPage() {
     if (to) params.set("to", to);
     if (statuses.length) params.set("status", statuses.join(","));
     return params;
-  }, [from, search, statuses, to]);
+  }, [from, search, statuses, to, tab, page, pageSize]);
   const query = useQuery({
     queryKey: ["pcp", commonParams.toString()],
     queryFn: () => api<ListResult<Order>>(`/orders?${commonParams}`),
@@ -122,34 +124,24 @@ export default function PcpPage() {
   }, [calendarEnd, calendarStart, search, statuses]);
   const calendarQuery = useQuery({
     queryKey: ["pcp-calendar", calendarParams.toString()],
-    queryFn: () => api<ListResult<Order>>(`/orders?${calendarParams}`),
+    queryFn: () => fetchCalendarOrders(calendarParams),
     enabled: tab === "calendar",
   });
   const statusMutation = useMutation({
-    mutationFn: ({
-      itemId,
-      status,
-      thirdPartyId,
-    }: {
-      itemId: string;
-      status: string;
-      thirdPartyId?: string;
-    }) =>
+    mutationFn: ({ itemId, status }: { itemId: string; status: string }) =>
       api(`/orders/items/${itemId}/status`, {
         method: "PATCH",
         body: JSON.stringify({
           status,
           note: "Movimentação pelo Kanban",
-          thirdPartyId,
         }),
       }),
     onSuccess: () => {
       toast.success("Etapa atualizada.");
-      setOutsourceTarget(null);
-      setThirdPartyId("");
       qc.invalidateQueries({ queryKey: ["pcp"] });
       qc.invalidateQueries({ queryKey: ["pcp-calendar"] });
       qc.invalidateQueries({ queryKey: ["orders"] });
+      void invalidateOrderViews(qc);
     },
     onError: (error) => toast.error(error.message),
   });
@@ -165,6 +157,13 @@ export default function PcpPage() {
     },
     onError: (error) => toast.error(error.message),
   });
+  useEffect(() => {
+    if (
+      query.data &&
+      page > Math.max(1, Math.ceil(query.data.total / pageSize))
+    )
+      setPage(Math.max(1, Math.ceil(query.data.total / pageSize)));
+  }, [query.data, page, pageSize]);
   const orders = useMemo(() => query.data?.items ?? [], [query.data?.items]);
   const canViewFinancial =
     userQuery.data?.permissions.includes("orders:bill") ?? false;
@@ -202,14 +201,14 @@ export default function PcpPage() {
           icon={Workflow}
         />
         <Metric
-          label="Ordens com atraso"
+          label="Ordens com atraso nesta página"
           value={formatNumber(metrics.overdue)}
           icon={AlertTriangle}
           danger
         />
         {canViewFinancial && (
           <Metric
-            label="Valor da carteira"
+            label="Valor nesta página"
             value={formatCurrency(metrics.value)}
             icon={WalletCards}
           />
@@ -221,7 +220,11 @@ export default function PcpPage() {
             <Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               value={search}
-              onChange={(event) => setSearch(event.target.value)}
+              onChange={(event) => {
+                setSearch(event.target.value);
+                setPage(1);
+              }}
+              aria-label="Buscar OS, cliente ou produto"
               placeholder="Buscar OS, cliente ou produto…"
               className="h-9 pl-9"
             />
@@ -232,7 +235,10 @@ export default function PcpPage() {
               aria-label="Prazo maior ou igual a"
               type="date"
               value={from}
-              onChange={(event) => setFrom(event.target.value)}
+              onChange={(event) => {
+                setFrom(event.target.value);
+                setPage(1);
+              }}
               className="h-9 w-36 text-foreground"
             />
           </label>
@@ -243,17 +249,25 @@ export default function PcpPage() {
               type="date"
               value={to}
               min={from || undefined}
-              onChange={(event) => setTo(event.target.value)}
+              onChange={(event) => {
+                setTo(event.target.value);
+                setPage(1);
+              }}
               className="h-9 w-36 text-foreground"
             />
           </label>
-          <MultiCombobox
-            label="Status"
-            options={statusOptions}
-            value={statuses}
-            onChange={setStatuses}
-            className="w-44"
-          />
+          {tab !== "third-parties" && tab !== "canceled" && (
+            <MultiCombobox
+              label="Status"
+              options={statusOptions}
+              value={statuses}
+              onChange={(next) => {
+                setStatuses(next);
+                setPage(1);
+              }}
+              className="w-44"
+            />
+          )}
           {(from || to || statuses.length > 0) && (
             <Button
               variant="ghost"
@@ -263,6 +277,7 @@ export default function PcpPage() {
                 setFrom("");
                 setTo("");
                 setStatuses([]);
+                setPage(1);
               }}
             >
               <FilterX className="size-4" /> Limpar filtros
@@ -278,41 +293,76 @@ export default function PcpPage() {
           action={{ label: "Tentar novamente", onClick: () => query.refetch() }}
         />
       ) : (
-        <Tabs value={tab} onValueChange={setTab}>
-          <TabsList className="mb-4">
+        <Tabs
+          value={tab}
+          onValueChange={(next) => {
+            setTab(next);
+            setStatuses([]);
+            setPage(1);
+          }}
+        >
+          <TabsList className="mb-4 h-auto max-w-full flex-wrap justify-start gap-1">
             <TabsTrigger value="kanban">
               <Columns3 /> Kanban
             </TabsTrigger>
             <TabsTrigger value="list">
               <List /> Lista administrativa
             </TabsTrigger>
+            <TabsTrigger value="third-parties">Terceiros</TabsTrigger>
+            <TabsTrigger value="canceled">Cancelados</TabsTrigger>
             <TabsTrigger value="calendar">
               <CalendarDays /> Agenda
             </TabsTrigger>
           </TabsList>
+          {tab !== "calendar" && (
+            <OrderViewPagination
+              page={page}
+              pageSize={pageSize}
+              total={query.data?.total ?? 0}
+              pending={query.isFetching}
+              onPage={setPage}
+              onPageSize={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
+          )}
           <TabsContent value="kanban">
             <Kanban
-              orders={orders}
-              pending={statusMutation.isPending}
+              orders={orders.map((order) => ({
+                ...order,
+                items: order.items.filter(
+                  (item) =>
+                    !statuses.length || statuses.includes(item.boardStage),
+                ),
+              }))}
+              pending={statusMutation.isPending || cancelMutation.isPending}
               canMove={canMove}
               canCancel={canCancel}
-              onMove={(itemId, status) => {
-                if (status === "OUTSOURCED") {
-                  const item = orders
-                    .flatMap((order) => order.items)
-                    .find((candidate) => candidate.id === itemId);
-                  if (item) {
-                    setOutsourceTarget(item);
-                    setThirdPartyId(item.outsourcing?.thirdPartyId ?? "");
-                  }
-                  return;
-                }
-                statusMutation.mutate({ itemId, status });
-              }}
+              onMove={(itemId, status) =>
+                statusMutation.mutate({ itemId, status })
+              }
               onCancel={cancelOrder}
             />
           </TabsContent>
           <TabsContent value="list">
+            <PcpList
+              orders={orders}
+              onCancel={cancelOrder}
+              canceling={cancelMutation.isPending}
+              canCancel={canCancel}
+            />
+          </TabsContent>
+          <TabsContent value="third-parties">
+            <OutsourcingBoard
+              orders={orders}
+              administrative
+              canReceive={canMove}
+              pending={cancelMutation.isPending}
+              onCancel={canCancel ? cancelOrder : undefined}
+            />
+          </TabsContent>
+          <TabsContent value="canceled">
             <PcpList
               orders={orders}
               onCancel={cancelOrder}
@@ -330,48 +380,21 @@ export default function PcpPage() {
               onRetry={() => calendarQuery.refetch()}
             />
           </TabsContent>
+          {tab !== "calendar" && (
+            <OrderViewPagination
+              page={page}
+              pageSize={pageSize}
+              total={query.data?.total ?? 0}
+              pending={query.isFetching}
+              onPage={setPage}
+              onPageSize={(size) => {
+                setPageSize(size);
+                setPage(1);
+              }}
+            />
+          )}
         </Tabs>
       )}
-      <Dialog
-        open={!!outsourceTarget}
-        onOpenChange={(open) => !open && setOutsourceTarget(null)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Definir terceiro responsável</DialogTitle>
-            <DialogDescription>
-              Selecione a empresa que executará{" "}
-              {outsourceTarget?.product.description} antes de mover a etapa.
-            </DialogDescription>
-          </DialogHeader>
-          <ThirdPartyPicker
-            value={thirdPartyId}
-            onChange={setThirdPartyId}
-            initial={outsourceTarget?.outsourcing?.thirdParty ?? null}
-          />
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOutsourceTarget(null)}>
-              Cancelar
-            </Button>
-            <Button
-              disabled={!thirdPartyId || statusMutation.isPending}
-              onClick={() =>
-                outsourceTarget &&
-                statusMutation.mutate({
-                  itemId: outsourceTarget.id,
-                  status: "OUTSOURCED",
-                  thirdPartyId,
-                })
-              }
-            >
-              {statusMutation.isPending && (
-                <Loader2 className="size-4 animate-spin" />
-              )}
-              Confirmar terceirização
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
       <Dialog
         open={!!cancelTarget}
         onOpenChange={(open) => !open && setCancelTarget(null)}
@@ -484,7 +507,7 @@ function PcpList({
               <p className="truncate text-xs font-semibold">
                 {order.customer.name}
               </p>
-              <p className="truncate text-[11px] text-muted-foreground">
+              <p className="truncate text-xs text-muted-foreground">
                 {order.items.map((item) => item.product.description).join(", ")}
               </p>
             </div>
@@ -545,7 +568,9 @@ function Kanban({
   } | null>(null);
   const [overLane, setOverLane] = useState<string | null>(null);
   const items = orders.flatMap((order) =>
-    order.items.map((item) => ({ order, item })),
+    order.items
+      .filter((item) => item.status !== "CANCELED")
+      .map((item) => ({ order, item })),
   );
   const drop = (status: string) => {
     if (!dragging) return;
@@ -557,15 +582,18 @@ function Kanban({
   };
   return (
     <div className="overflow-x-auto pb-4">
-      <div className="grid min-w-max grid-cols-6 gap-3">
+      <div className="grid min-w-[1100px] grid-cols-5 gap-3">
         {lanes.map(([status, label]) => {
-          const laneItems = items.filter((row) => row.item.status === status);
+          const laneItems = items.filter(
+            (row) => row.item.boardStage === status,
+          );
           const accepts = dragging
             ? allowed(dragging.status).includes(status)
             : false;
           return (
             <section
               key={status}
+              aria-label={label}
               onDragOver={(event) => {
                 if (accepts) event.preventDefault();
                 setOverLane(status);
@@ -576,7 +604,7 @@ function Kanban({
                 drop(status);
               }}
               className={cn(
-                "w-[286px] rounded-lg border border-transparent bg-muted/60 p-2 transition",
+                "min-w-0 rounded-lg border border-transparent bg-muted/60 p-2 transition",
                 overLane === status &&
                   accepts &&
                   "border-primary bg-primary/5 ring-2 ring-primary/20",
@@ -586,7 +614,7 @@ function Kanban({
                 <span className="text-xs font-semibold uppercase tracking-wider">
                   {label}
                 </span>
-                <span className="rounded bg-card px-2 py-0.5 text-[11px] tabular">
+                <span className="rounded bg-card px-2 py-0.5 text-xs tabular">
                   {laneItems.length}
                 </span>
               </header>
@@ -595,12 +623,12 @@ function Kanban({
                   <article
                     key={item.id}
                     draggable={
-                      canMove && !pending && allowed(item.status).length > 0
+                      canMove && !pending && allowed(item.boardStage).length > 0
                     }
                     onDragStart={(event) => {
                       event.dataTransfer.effectAllowed = "move";
                       event.dataTransfer.setData("text/plain", item.id);
-                      setDragging({ itemId: item.id, status: item.status });
+                      setDragging({ itemId: item.id, status: item.boardStage });
                     }}
                     onDragEnd={() => {
                       setDragging(null);
@@ -631,12 +659,12 @@ function Kanban({
                     <p className="mt-2 truncate text-xs font-semibold">
                       {order.customer.name}
                     </p>
-                    <p className="mt-1 line-clamp-2 text-[11px] text-muted-foreground">
+                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
                       {item.product.description}
                     </p>
                     <div className="mt-3">
                       <ItemStatusSummary item={item} compact />
-                      <p className="mt-2 text-[11px] tabular-nums text-muted-foreground">
+                      <p className="mt-2 text-xs tabular-nums text-muted-foreground">
                         Prazo: {formatDate(item.dueDate)}
                       </p>
                     </div>
@@ -653,10 +681,19 @@ function Kanban({
                       </div>
                     )}
                     <div className="mt-3 flex items-center gap-2">
+                      {order.financialAccess &&
+                        item.boardStage === "COMPLETED" && (
+                          <Button asChild size="sm" variant="outline">
+                            <Link href={`/pedidos/${order.id}?origem=pcp`}>
+                              Faturar
+                            </Link>
+                          </Button>
+                        )}
                       {canMove && allowed(status).length > 0 && (
                         <select
-                          aria-label="Mover etapa"
-                          className="h-8 min-w-0 flex-1 rounded border bg-background px-2 text-xs"
+                          aria-label={`Mover etapa da OS ${order.number}`}
+                          disabled={pending}
+                          className="h-11 sm:h-8 min-w-0 flex-1 rounded border bg-background px-2 text-xs"
                           value=""
                           onChange={(event) =>
                             event.target.value &&
@@ -666,7 +703,7 @@ function Kanban({
                           <option value="">Mover para…</option>
                           {allowed(status).map((next) => (
                             <option key={next} value={next}>
-                              {lanes.find((lane) => lane[0] === next)?.[1]}
+                              {lanes.find(([stage]) => stage === next)?.[1]}
                             </option>
                           ))}
                         </select>
@@ -677,6 +714,7 @@ function Kanban({
                           size="icon"
                           className="size-8 text-destructive"
                           aria-label={`Cancelar OS ${order.number}`}
+                          disabled={pending}
                           onClick={() => onCancel(order)}
                         >
                           <Ban className="size-3.5" />
@@ -688,7 +726,7 @@ function Kanban({
                 {!laneItems.length && (
                   <div
                     className={cn(
-                      "grid min-h-24 place-items-center rounded-md border border-dashed text-[11px] text-muted-foreground",
+                      "grid min-h-24 place-items-center rounded-md border border-dashed text-xs text-muted-foreground",
                       accepts && "border-primary/50 text-primary",
                     )}
                   >
@@ -708,8 +746,8 @@ function allowed(status: string): string[] {
   return status === "WAITING"
     ? ["RELEASED"]
     : status === "RELEASED"
-      ? ["IN_PRODUCTION", "OUTSOURCED"]
-      : status === "IN_PRODUCTION" || status === "OUTSOURCED"
+      ? ["IN_PRODUCTION"]
+      : status === "IN_PRODUCTION"
         ? ["COMPLETED"]
         : [];
 }
@@ -743,7 +781,9 @@ function CalendarView({
     [end, start],
   );
   const entries = orders.flatMap((order) =>
-    order.items.map((item) => ({ order, item })),
+    order.items
+      .filter((item) => item.status !== "CANCELED")
+      .map((item) => ({ order, item })),
   );
   return (
     <Card className="gap-0 overflow-hidden py-0 shadow-card">

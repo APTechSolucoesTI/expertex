@@ -54,6 +54,18 @@ Clientes recebem códigos sequenciais imutáveis `C0001`, `C0002`…; terceiros 
 
 O cadastro de terceiros fica em **Cadastros → Terceiros** e possui permissões próprias (`third_parties:view/create/edit`), concedidas inicialmente conforme o acesso já existente a ordens e clientes. As visões de O.P. e PCP mostram separadamente o andamento da produção e a situação do prazo; atrasos são exibidos em dias úteis.
 
+## Fluxos de produção e terceiros
+
+Em **Ordens de produção** e **PCP**, o Kanban interno segue **Aguardando → Liberado → Em produção → Finalizado → Faturado**. `COMPLETED` continua sendo o estado de produção salvo no banco; a coluna Faturado é calculada a partir da quantidade integral faturada. Faturamentos parciais permanecem em Finalizado. Valores e quantidades financeiras continuam restritos por RBAC; o andamento pode ser consultado pela fábrica.
+
+A aba **Terceiros** acompanha a ordem inteira em **Enviado → Recebido novamente → Faturado**. A ação **Terceirizar ordem inteira**, no detalhe aberto pelo PCP, exige um terceiro ativo e move todos os itens ativos em uma transação auditada. Ordens novas também podem ser criadas integralmente terceirizadas. Registrar o recebimento preserva a origem terceirizada: a ordem permanece nessa aba. É possível faturar sem registrar retorno à fábrica.
+
+No PCP, Terceiros usa o mesmo padrão de cartões e colunas do Kanban interno. Arrastar ou usar **Mover para… → Recebido novamente** registra o recebimento da ordem inteira. A opção **Faturado** abre o detalhe para registrar o faturamento; a ordem muda de coluna quando todos os itens ativos estão integralmente faturados. O menu interno oferece somente o próximo passo da produção (Liberado, Em produção ou Finalizado); terceirizar é uma ação da ordem.
+
+**Cancelados** ficam em uma aba de consulta e saem da agenda, sem exclusão do histórico. Terceirizados continuam na agenda pelo prazo informado. As listagens possuem paginação no servidor; a agenda carrega todas as páginas do período. A migration `202610090001_order_board_views` adiciona somente um índice para as consultas; não altera pedidos, faturamentos ou datas históricas.
+
+Com a API rodando contra um **banco local isolado** e o seed aplicado, execute `pnpm --filter @expertex/api test:boards` para validar os fluxos completos, privacidade financeira e permissões. O teste cria registros e recusa URLs remotas. `BOARD_TEST_API_URL` e `BOARD_TEST_PASSWORD` permitem configurar a execução local.
+
 ## Capacidade diária da fábrica
 
 Em **Configurações → Capacidade de produção**, defina um único limite geral por dia, a unidade e os dias de trabalho (padrão: segunda a sexta). Nos demais dias o limite é zero. Uma exceção por data substitui o limite, inclusive com zero para paradas ou um valor positivo para turno extra. Ao removê-la, volta a valer o padrão. Todas as alterações são auditadas e exigem `settings:edit`.
