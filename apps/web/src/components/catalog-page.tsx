@@ -43,13 +43,7 @@ import {
 } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { SearchableSelect } from "@/components/searchable-select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import {
@@ -153,6 +147,7 @@ export function CatalogPage({ resource }: { resource: keyof typeof configs }) {
       setDialog(false);
       setEditing(null);
       qc.invalidateQueries({ queryKey: [resource] });
+      qc.invalidateQueries({ queryKey: ["select-options", resource] });
     },
     onError: (error) => toast.error(error.message),
   });
@@ -162,6 +157,7 @@ export function CatalogPage({ resource }: { resource: keyof typeof configs }) {
     onSuccess: () => {
       toast.success("Registro arquivado.");
       qc.invalidateQueries({ queryKey: [resource] });
+      qc.invalidateQueries({ queryKey: ["select-options", resource] });
     },
     onError: (error) => toast.error(error.message),
   });
@@ -465,7 +461,8 @@ function CatalogDialog({
               {resource === "products" ? (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <Field label="Categoria">
-                    <Select
+                    <SearchableSelect
+                      label="Categoria"
                       value={form.watch("category")}
                       disabled={!!item}
                       onValueChange={(value) =>
@@ -474,24 +471,16 @@ function CatalogDialog({
                           value as CatalogForm["category"],
                         )
                       }
-                    >
-                      <SelectTrigger>
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent>
-                        {skuFamilies
-                          .filter(
-                            (family) =>
-                              family.active ||
-                              family.category === item?.category,
-                          )
-                          .map((family) => (
-                            <SelectItem key={family.id} value={family.category}>
-                              {family.name} ({family.prefix})
-                            </SelectItem>
-                          ))}
-                      </SelectContent>
-                    </Select>
+                      options={skuFamilies
+                        .filter(
+                          (family) =>
+                            family.active || family.category === item?.category,
+                        )
+                        .map((family) => ({
+                          value: family.category,
+                          label: `${family.name} (${family.prefix})`,
+                        }))}
+                    />
                     {item && (
                       <p className="mt-1 text-[11px] text-muted-foreground">
                         Categoria e SKU são estruturais. Altere o prefixo em
@@ -511,23 +500,20 @@ function CatalogDialog({
                 </div>
               ) : (
                 <Field label="Tipo">
-                  <Select
+                  <SearchableSelect
+                    label="Tipo de material"
                     value={form.watch("type")}
                     onValueChange={(value) =>
                       form.setValue("type", value as CatalogForm["type"])
                     }
-                  >
-                    <SelectTrigger>
-                      <SelectValue />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="FABRIC">Tecido</SelectItem>
-                      <SelectItem value="RAIL">Trilho</SelectItem>
-                      <SelectItem value="ROD">Varão</SelectItem>
-                      <SelectItem value="COMPONENT">Componente</SelectItem>
-                      <SelectItem value="OTHER">Outro</SelectItem>
-                    </SelectContent>
-                  </Select>
+                    options={[
+                      { value: "FABRIC", label: "Tecido" },
+                      { value: "RAIL", label: "Trilho" },
+                      { value: "ROD", label: "Varão" },
+                      { value: "COMPONENT", label: "Componente" },
+                      { value: "OTHER", label: "Outro" },
+                    ]}
+                  />
                 </Field>
               )}
             </>

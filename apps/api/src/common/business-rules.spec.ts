@@ -10,8 +10,33 @@ import {
   outsourcingStage,
   productionStage,
   orderSchema,
+  orderProductionStage,
 } from '@expertex/shared';
 describe('regras críticas do PCP', () => {
+  it('mantém o pedido na etapa do item menos adiantado e só fatura quando todos os ativos estão faturados', () => {
+    const item = (
+      status:
+        'WAITING' | 'RELEASED' | 'IN_PRODUCTION' | 'COMPLETED' | 'CANCELED',
+      billedQuantity = 0,
+    ) => ({ status, quantity: 10, billedQuantity });
+    expect(
+      orderProductionStage([
+        item('RELEASED'),
+        item('IN_PRODUCTION'),
+        item('COMPLETED', 10),
+      ]),
+    ).toBe('RELEASED');
+    expect(orderProductionStage([item('WAITING'), item('IN_PRODUCTION')])).toBe(
+      'WAITING',
+    );
+    expect(
+      orderProductionStage([item('COMPLETED', 5), item('COMPLETED', 10)]),
+    ).toBe('COMPLETED');
+    expect(
+      orderProductionStage([item('COMPLETED', 10), item('CANCELED')]),
+    ).toBe('BILLED');
+    expect(orderProductionStage([item('CANCELED')])).toBe('CANCELED');
+  });
   it('calcula dias úteis ignorando fim de semana', () =>
     expect(
       businessDaysBetween(new Date(2026, 8, 25), new Date(2026, 8, 29)),

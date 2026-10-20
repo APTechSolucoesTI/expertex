@@ -13,6 +13,8 @@
     "test": "jest --runInBand",
     "test:e2e": "jest --config ./test/jest-e2e.json --runInBand",
     "test:boards": "node test/order-board.e2e.mjs",
+    "test:order-grouping": "node test/order-grouping.e2e.mjs",
+    "test:catalog-search": "node test/catalog-search.e2e.mjs",
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate deploy",
     "prisma:seed": "tsx prisma/seed.ts",

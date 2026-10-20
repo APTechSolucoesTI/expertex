@@ -19,7 +19,13 @@ export type OrderItem = {
   deadlineStatus: string;
   delayBusinessDays: number;
   billingStatus: string | null;
-  product: { id: string; sku: string; description: string; category: string };
+  product: {
+    id: string;
+    sku: string;
+    description: string;
+    category: string;
+    unit?: string;
+  };
   materials: Array<{
     quantity: number;
     unit: string;

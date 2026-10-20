@@ -236,6 +236,32 @@ export function productionStage(
     : status;
 }
 
+export function orderProductionStage(
+  items: Array<{
+    status: OperationalStatus;
+    quantity: number;
+    billedQuantity: number;
+  }>,
+) {
+  const active = items.filter((item) => item.status !== "CANCELED");
+  if (!active.length) return "CANCELED" as const;
+  const stages = active.map((item) =>
+    productionStage(item.status, item.quantity, item.billedQuantity),
+  );
+  return (
+    (
+      [
+        "WAITING",
+        "RELEASED",
+        "IN_PRODUCTION",
+        "OUTSOURCED",
+        "COMPLETED",
+        "BILLED",
+      ] as const
+    ).find((stage) => stages.includes(stage)) ?? "WAITING"
+  );
+}
+
 export function outsourcingStage(
   items: Array<{
     status: OperationalStatus;

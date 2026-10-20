@@ -79,6 +79,22 @@ export class OrdersController {
       body.thirdPartyId,
     );
   }
+  @Patch(':id/status')
+  @RequirePermissions('orders:change_production')
+  changeOrderStatus(
+    @Param('id') id: string,
+    @Body(
+      new ZodPipe(
+        z.object({
+          status: z.enum(['RELEASED', 'IN_PRODUCTION', 'COMPLETED']),
+        }),
+      ),
+    )
+    body: { status: 'RELEASED' | 'IN_PRODUCTION' | 'COMPLETED' },
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.changeOrderStatus(id, body.status, user.id);
+  }
   @Patch('items/:id/financial')
   @RequirePermissions('orders:bill')
   updateFinancial(

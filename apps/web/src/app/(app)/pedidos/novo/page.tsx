@@ -1,6 +1,6 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,7 +14,7 @@ import {
 import { toast } from "sonner";
 import { orderSchema } from "@expertex/shared";
 import { api } from "@/lib/api";
-import type { ListResult } from "@/lib/types";
+import { CatalogPicker } from "@/components/catalog-picker";
 import { PageHeader } from "@/components/page-header";
 import { ThirdPartyPicker } from "@/components/third-party-picker";
 import { Button } from "@/components/ui/button";
@@ -22,22 +22,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
-type Option = {
-  id: string;
-  name?: string;
-  description?: string;
-  code?: string;
-  sku?: string;
-  unit?: string;
-};
 type OrderForm = {
   number: string;
   customerId: string;
@@ -58,18 +43,6 @@ type OrderForm = {
 export default function NewOrderPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
-  const customers = useQuery({
-    queryKey: ["customers-options"],
-    queryFn: () => api<ListResult<Option>>("/customers?pageSize=100"),
-  });
-  const products = useQuery({
-    queryKey: ["products-options"],
-    queryFn: () => api<ListResult<Option>>("/products?pageSize=100"),
-  });
-  const materials = useQuery({
-    queryKey: ["materials-options"],
-    queryFn: () => api<ListResult<Option>>("/materials?pageSize=100"),
-  });
   const form = useForm<OrderForm>({
     resolver: zodResolver(orderSchema) as unknown as Resolver<OrderForm>,
     defaultValues: {
@@ -161,18 +134,13 @@ export default function NewOrderPage() {
                 control={form.control}
                 name="customerId"
                 render={({ field }) => (
-                  <Select value={field.value} onValueChange={field.onChange}>
-                    <SelectTrigger>
-                      <SelectValue placeholder="Selecione" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      {customers.data?.items.map((item) => (
-                        <SelectItem key={item.id} value={item.id}>
-                          {item.name}
-                        </SelectItem>
-                      ))}
-                    </SelectContent>
-                  </Select>
+                  <CatalogPicker
+                    resource="customers"
+                    value={field.value}
+                    onValueChange={field.onChange}
+                    onBlur={field.onBlur}
+                    invalid={!!form.formState.errors.customerId}
+                  />
                 )}
               />
             </Field>
@@ -257,8 +225,6 @@ export default function NewOrderPage() {
             key={item.id}
             index={index}
             form={form}
-            products={products.data?.items ?? []}
-            materials={materials.data?.items ?? []}
             remove={() => items.remove(index)}
             canRemove={items.fields.length > 1}
           />
@@ -285,15 +251,11 @@ export default function NewOrderPage() {
 function OrderItemForm({
   index,
   form,
-  products,
-  materials,
   remove,
   canRemove,
 }: {
   index: number;
   form: UseFormReturn<OrderForm>;
-  products: Option[];
-  materials: Option[];
   remove: () => void;
   canRemove: boolean;
 }) {
@@ -319,23 +281,22 @@ function OrderItemForm({
       </CardHeader>
       <CardContent className="space-y-4">
         <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-4">
-          <Field label="Produto">
+          <Field
+            label="Produto"
+            error={form.formState.errors.items?.[index]?.productId?.message}
+          >
             <Controller
               control={form.control}
               name={`items.${index}.productId`}
               render={({ field }) => (
-                <Select value={field.value} onValueChange={field.onChange}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Selecione" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {products.map((item) => (
-                      <SelectItem key={item.id} value={item.id}>
-                        {item.sku} · {item.description}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <CatalogPicker
+                  resource="products"
+                  label={`Produto do item ${index + 1}`}
+                  value={field.value}
+                  onValueChange={field.onChange}
+                  onBlur={field.onBlur}
+                  invalid={!!form.formState.errors.items?.[index]?.productId}
+                />
               )}
             />
           </Field>
@@ -388,31 +349,25 @@ function OrderItemForm({
                     control={form.control}
                     name={`items.${index}.materials.${materialIndex}.materialId`}
                     render={({ field }) => (
-                      <Select
+                      <CatalogPicker
+                        resource="materials"
+                        label={`Material ${materialIndex + 1} do item ${index + 1}`}
                         value={field.value}
-                        onValueChange={(value) => {
-                          field.onChange(value);
-                          const material = materials.find(
-                            (item) => item.id === value,
-                          );
-                          if (material?.unit)
+                        onValueChange={field.onChange}
+                        onBlur={field.onBlur}
+                        invalid={
+                          !!form.formState.errors.items?.[index]?.materials?.[
+                            materialIndex
+                          ]?.materialId
+                        }
+                        onSelectOption={(material) => {
+                          if (material.unit)
                             form.setValue(
                               `items.${index}.materials.${materialIndex}.unit`,
                               material.unit,
                             );
                         }}
-                      >
-                        <SelectTrigger>
-                          <SelectValue placeholder="Material" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          {materials.map((item) => (
-                            <SelectItem key={item.id} value={item.id}>
-                              {item.code} · {item.description}
-                            </SelectItem>
-                          ))}
-                        </SelectContent>
-                      </Select>
+                      />
                     )}
                   />
                   <Input

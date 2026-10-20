@@ -8,7 +8,9 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
 import { DataState } from "@/components/data-state";
+import { SearchableSelect } from "@/components/searchable-select";
 import { OrderStatusSummary } from "@/components/order-status";
+import { OrderItemsSummary } from "@/components/order-items-summary";
 import { Button } from "@/components/ui/button";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { invalidateOrderViews } from "@/lib/order-views";
@@ -160,16 +162,7 @@ export function OutsourcingBoard({
                         >
                           {order.customer.name}
                         </p>
-                        <p
-                          className="mt-1 line-clamp-2 text-xs text-muted-foreground"
-                          title={order.items
-                            .map((item) => item.product.description)
-                            .join(", ")}
-                        >
-                          {order.items
-                            .map((item) => item.product.description)
-                            .join(", ")}
-                        </p>
+                        <OrderItemsSummary order={order} className="mt-3" />
                         <p className="mt-3 break-words text-xs">
                           <span className="text-muted-foreground">
                             Terceiro:{" "}
@@ -205,27 +198,22 @@ export function OutsourcingBoard({
                         )}
                         <div className="mt-3 flex items-center gap-2">
                           {allowed(order).length > 0 && (
-                            <select
-                              aria-label={`Mover etapa da OS ${order.number}`}
+                            <SearchableSelect
+                              label={`Mover etapa da OS ${order.number}`}
                               disabled={busy}
-                              className="h-11 sm:h-8 min-w-0 flex-1 rounded border bg-background px-2 text-xs"
+                              className="sm:h-8 flex-1 px-2 text-xs"
                               value=""
-                              onChange={(event) =>
-                                event.target.value &&
-                                move(order, event.target.value)
-                              }
-                            >
-                              <option value="">Mover para…</option>
-                              {allowed(order).map((next) => (
-                                <option key={next} value={next}>
-                                  {
-                                    outsourcingLanes.find(
-                                      ([value]) => value === next,
-                                    )?.[1]
-                                  }
-                                </option>
-                              ))}
-                            </select>
+                              placeholder="Mover para…"
+                              searchPlaceholder="Pesquisar etapa…"
+                              onValueChange={(next) => move(order, next)}
+                              options={allowed(order).map((next) => ({
+                                value: next,
+                                label:
+                                  outsourcingLanes.find(
+                                    ([stage]) => stage === next,
+                                  )?.[1] ?? next,
+                              }))}
+                            />
                           )}
                           {onCancel && (
                             <Button

@@ -10,6 +10,8 @@ Sistema web full-stack para controlar pedidos, produção, prazos, materiais, fa
 - `apps/api/prisma/migrations`: schema versionado do PostgreSQL.
 - `docs`: mapeamento do legado e decisões arquiteturais.
 
+Campos de seleção usam `SearchableSelect` (pesquisa, teclado, carregamento, vazio e erro). `CatalogPicker` busca clientes por nome, nome fantasia ou código, e produtos/materiais por descrição ou código na API, em páginas de 30 com **Carregar mais**. A opção escolhida permanece visível ao alterar a pesquisa; a seleção não é limitada aos primeiros 100 registros. Terceiros seguem o mesmo padrão com paginação, preservando a API legada de opções para consumidores sem parâmetro `page`.
+
 ## Execução com Docker
 
 1. Copie `.env.example` para `.env`.
@@ -57,6 +59,8 @@ O cadastro de terceiros fica em **Cadastros → Terceiros** e possui permissões
 ## Fluxos de produção e terceiros
 
 Em **Ordens de produção** e **PCP**, o Kanban interno segue **Aguardando → Liberado → Em produção → Finalizado → Faturado**. `COMPLETED` continua sendo o estado de produção salvo no banco; a coluna Faturado é calculada a partir da quantidade integral faturada. Faturamentos parciais permanecem em Finalizado. Valores e quantidades financeiras continuam restritos por RBAC; o andamento pode ser consultado pela fábrica.
+
+Kanban, agenda e listas apresentam o **pedido inteiro**, com quantidade total e quantidade de cada modelo. A agenda posiciona o pedido uma única vez pelo prazo da ordem, preservando os prazos específicos dos itens no cartão e no detalhe. A etapa do Kanban considera o item ativo menos adiantado; o pedido só fica Finalizado ou Faturado quando todos os itens ativos alcançam essas etapas. Mover um cartão avança os itens pendentes em uma transação auditada, sem retroceder itens adiantados nem reativar cancelados. Filtros e paginação usam a etapa do pedido antes de consultar a página.
 
 A aba **Terceiros** acompanha a ordem inteira em **Enviado → Recebido novamente → Faturado**. A ação **Terceirizar ordem inteira**, no detalhe aberto pelo PCP, exige um terceiro ativo e move todos os itens ativos em uma transação auditada. Ordens novas também podem ser criadas integralmente terceirizadas. Registrar o recebimento preserva a origem terceirizada: a ordem permanece nessa aba. É possível faturar sem registrar retorno à fábrica.
 

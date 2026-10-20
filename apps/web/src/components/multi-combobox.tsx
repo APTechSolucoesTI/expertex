@@ -64,6 +64,7 @@ export function MultiCombobox({
         <Button
           variant="outline"
           role="combobox"
+          aria-label={label}
           aria-expanded={open}
           disabled={disabled}
           className={cn(
@@ -90,6 +91,7 @@ export function MultiCombobox({
       >
         <Command>
           <CommandInput
+            aria-label={`Pesquisar ${label.toLocaleLowerCase("pt-BR")}`}
             placeholder={
               searchPlaceholder ?? `Buscar ${label.toLocaleLowerCase("pt-BR")}…`
             }

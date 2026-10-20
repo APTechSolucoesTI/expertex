@@ -10,15 +10,6 @@ const deadlinePriority = [
   "COMPLETED_ON_TIME",
   "COMPLETED_EARLY",
 ] as const;
-const operationalPriority = [
-  "WAITING",
-  "RELEASED",
-  "IN_PRODUCTION",
-  "OUTSOURCED",
-  "COMPLETED",
-  "BILLED",
-  "CANCELED",
-] as const;
 
 export function DeadlineIndicator({
   status,
@@ -90,13 +81,8 @@ export function ItemStatusSummary({
 }
 
 export function OrderStatusSummary({ order }: { order: Order }) {
-  const operationalGroups = new Map<string, number>();
   const groups = new Map<string, { count: number; maxDelay: number }>();
   for (const item of order.items) {
-    operationalGroups.set(
-      item.boardStage,
-      (operationalGroups.get(item.boardStage) ?? 0) + 1,
-    );
     if (item.status === "CANCELED" || item.deadlineStatus === "CANCELED")
       continue;
     const current = groups.get(item.deadlineStatus) ?? {
@@ -110,19 +96,13 @@ export function OrderStatusSummary({ order }: { order: Order }) {
   }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
-      {order.outsourced && order.operationalStatus !== "CANCELED" ? (
-        <StatusBadge status={order.outsourcingStage} />
-      ) : (
-        operationalPriority
-          .filter((status) => operationalGroups.has(status))
-          .map((status) => (
-            <StatusBadge
-              key={status}
-              status={status}
-              label={`${getDomainLabel(status)}${order.items.length > 1 ? ` (${operationalGroups.get(status)})` : ""}`}
-            />
-          ))
-      )}
+      <StatusBadge
+        status={
+          order.outsourced && order.operationalStatus !== "CANCELED"
+            ? order.outsourcingStage
+            : order.boardStage
+        }
+      />
       {deadlinePriority
         .filter((status) => groups.has(status))
         .map((status) => {

@@ -12,13 +12,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+import { SearchableSelect } from "@/components/searchable-select";
 export function ColumnSettingsDialog<T>({
   open,
   onOpenChange,
@@ -79,18 +73,15 @@ export function ColumnSettingsDialog<T>({
         </div>
         <div className="space-y-2">
           <Label>Registros por página</Label>
-          <Select value={size} onValueChange={setSize}>
-            <SelectTrigger>
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {[10, 20, 30, 50, 100].map((value) => (
-                <SelectItem key={value} value={String(value)}>
-                  {value} registros
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
+          <SearchableSelect
+            label="Registros por página"
+            value={size}
+            onValueChange={setSize}
+            options={[10, 20, 30, 50, 100].map((value) => ({
+              value: String(value),
+              label: `${value} registros`,
+            }))}
+          />
         </div>
         <DialogFooter className="gap-2 sm:justify-between">
           <Button

@@ -7,6 +7,7 @@ import {
 import { OperationalStatus, Prisma } from '@prisma/client';
 import {
   productionStage,
+  orderProductionStage,
   outsourcingStage,
   type ListQuery,
 } from '@expertex/shared';
@@ -74,7 +75,7 @@ export class OrdersService {
       ...(to ? { lte: to } : {}),
     };
     const itemFilter: Prisma.OrderItemWhereInput = {
-      ...(statuses.length
+      ...(statuses.length && query.view !== 'production'
         ? {
             OR: statuses.map((status): Prisma.OrderItemWhereInput =>
               status === 'BILLED'
@@ -115,12 +116,16 @@ export class OrdersService {
     if (query.view === 'calendar')
       conditions.push({ items: { some: { status: { not: 'CANCELED' } } } });
     if (from || to) {
-      conditions.push({
-        OR: [
-          { dueDate: dueDateFilter },
-          { items: { some: { dueDate: dueDateFilter } } },
-        ],
-      });
+      conditions.push(
+        query.view === 'calendar'
+          ? { dueDate: dueDateFilter }
+          : {
+              OR: [
+                { dueDate: dueDateFilter },
+                { items: { some: { dueDate: dueDateFilter } } },
+              ],
+            },
+      );
     }
     if (query.search) {
       conditions.push({
@@ -146,8 +151,56 @@ export class OrdersService {
         ],
       });
     }
-    if (statuses.length || query.category) {
+    if ((statuses.length && query.view !== 'production') || query.category) {
       conditions.push({ items: { some: itemFilter } });
+    }
+    if (query.view === 'production' && statuses.length) {
+      conditions.push({
+        OR: statuses.map((stage): Prisma.OrderWhereInput => {
+          if (stage === 'BILLED' || stage === 'COMPLETED')
+            return {
+              items: {
+                every: {
+                  OR: [
+                    { status: 'CANCELED' },
+                    {
+                      status: 'COMPLETED',
+                      ...(stage === 'BILLED'
+                        ? {
+                            billedQuantity: {
+                              gte: this.prisma.orderItem.fields.quantity,
+                            },
+                          }
+                        : {}),
+                    },
+                  ],
+                },
+                some: {
+                  status: 'COMPLETED',
+                  ...(stage === 'COMPLETED'
+                    ? {
+                        billedQuantity: {
+                          lt: this.prisma.orderItem.fields.quantity,
+                        },
+                      }
+                    : {}),
+                },
+              },
+            };
+          const earlier: OperationalStatus[] =
+            stage === 'IN_PRODUCTION'
+              ? ['WAITING', 'RELEASED']
+              : stage === 'RELEASED'
+                ? ['WAITING']
+                : [];
+          return {
+            items: {
+              some: { status: stage as OperationalStatus },
+              none: { status: { in: earlier } },
+            },
+          };
+        }),
+      });
     }
     const where: Prisma.OrderWhereInput = {
       archivedAt: null,
@@ -370,6 +423,107 @@ export class OrdersService {
       return updated;
     });
   }
+  async changeOrderStatus(
+    id: string,
+    next: 'RELEASED' | 'IN_PRODUCTION' | 'COMPLETED',
+    userId?: string,
+  ) {
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const order = await tx.order.findFirst({
+            where: { id, archivedAt: null },
+            include: { items: true },
+          });
+          if (!order) throw new NotFoundException('Ordem não encontrada.');
+          const active = order.items.filter(
+            (item) => item.status !== 'CANCELED',
+          );
+          if (!active.length || active.some((item) => item.outsourced))
+            throw new BadRequestException(
+              'Esta movimentação é exclusiva de pedidos em produção interna.',
+            );
+          const current = orderProductionStage(
+            active.map((item) => ({
+              status: item.status,
+              quantity: Number(item.quantity),
+              billedQuantity: Number(item.billedQuantity),
+            })),
+          );
+          const nextStage: Record<string, string> = {
+            WAITING: 'RELEASED',
+            RELEASED: 'IN_PRODUCTION',
+            IN_PRODUCTION: 'COMPLETED',
+          };
+          if (nextStage[current] !== next)
+            throw new BadRequestException(
+              'O pedido mudou de etapa. Atualize a página e tente novamente.',
+            );
+          const now = new Date();
+          for (const item of active.filter((item) => item.status === current)) {
+            const updated = await tx.orderItem.updateMany({
+              where: {
+                id: item.id,
+                status: item.status,
+                updatedAt: item.updatedAt,
+                outsourced: false,
+              },
+              data: {
+                status: next,
+                productionStart:
+                  next === 'IN_PRODUCTION' && !item.productionStart
+                    ? now
+                    : undefined,
+                productionEnd: next === 'COMPLETED' ? now : undefined,
+              },
+            });
+            if (updated.count !== 1)
+              throw new BadRequestException(
+                'O pedido mudou. Atualize a página e tente novamente.',
+              );
+            await tx.productionEvent.create({
+              data: {
+                orderItemId: item.id,
+                previousStatus: item.status,
+                newStatus: next,
+                note: 'Movimentação do pedido inteiro pelo Kanban',
+                userId,
+              },
+            });
+          }
+          await tx.order.update({
+            where: { id },
+            data: { updatedById: userId },
+          });
+          await tx.auditLog.create({
+            data: {
+              userId,
+              action: 'CHANGE_ORDER_STATUS',
+              entity: 'Order',
+              entityId: id,
+              oldValue: { stage: current },
+              newValue: {
+                stage: next,
+                note: 'Itens adiantados e cancelados foram preservados.',
+              },
+            },
+          });
+          return { id, stage: next };
+        },
+        { isolationLevel: 'Serializable' },
+      );
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2034'
+      )
+        throw new BadRequestException(
+          'O pedido foi atualizado por outra operação. Atualize a página e tente novamente.',
+        );
+      throw error;
+    }
+  }
+
   async outsource(id: string, thirdPartyId: string, userId?: string) {
     return this.prisma.$transaction(async (tx) => {
       const order = await tx.order.findFirst({
@@ -698,12 +852,12 @@ export class OrdersService {
       outsourced: items.some((item) => item.outsourced),
       outsourcingStage: outsourcingStage(items),
       boardStage:
-        items.filter((item) => item.status !== 'CANCELED').length &&
+        items.some((item) => item.status !== 'CANCELED') &&
         items
           .filter((item) => item.status !== 'CANCELED')
           .every((item) => item.boardStage === 'BILLED')
           ? 'BILLED'
-          : aggregateOrderStatus(items.map((item) => item.status)),
+          : orderProductionStage(items),
       operationalStatus: aggregateOrderStatus(items.map((item) => item.status)),
       totalValue: canViewFinancial ? totalValue : null,
       totalQuantity: items.reduce((sum, item) => sum + item.quantity, 0),

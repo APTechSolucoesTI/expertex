@@ -26,7 +26,7 @@ export class CatalogsService {
         where,
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
-        orderBy: this.customerSort(query),
+        orderBy: [this.customerSort(query), { id: 'asc' }],
       }),
       this.prisma.customer.count({ where }),
     ]);
@@ -100,23 +100,30 @@ export class CatalogsService {
     return { items, total, page: query.page, pageSize: query.pageSize };
   }
 
-  thirdPartyOptions(search = '') {
-    return this.prisma.thirdParty.findMany({
-      where: {
-        active: true,
-        ...(search
-          ? {
-              OR: [
-                { name: { contains: search, mode: 'insensitive' as const } },
-                { code: { contains: search, mode: 'insensitive' as const } },
-              ],
-            }
-          : {}),
-      },
+  async thirdPartyOptions(search = '', page?: number) {
+    const where: Prisma.ThirdPartyWhereInput = {
+      active: true,
+      ...(search
+        ? {
+            OR: [
+              { name: { contains: search, mode: 'insensitive' as const } },
+              { code: { contains: search, mode: 'insensitive' as const } },
+            ],
+          }
+        : {}),
+    };
+    const args = {
+      where,
       select: { id: true, code: true, name: true },
-      orderBy: { name: 'asc' },
+      orderBy: [{ name: 'asc' as const }, { id: 'asc' as const }],
       take: 30,
-    });
+    };
+    if (page === undefined) return this.prisma.thirdParty.findMany(args);
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.thirdParty.findMany({ ...args, skip: (page - 1) * 30 }),
+      this.prisma.thirdParty.count({ where }),
+    ]);
+    return { items, total, page, pageSize: 30 };
   }
 
   async createThirdParty(
@@ -254,7 +261,7 @@ export class CatalogsService {
         include: { skuFamily: true },
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
-        orderBy: this.productSort(query),
+        orderBy: [this.productSort(query), { id: 'asc' }],
       }),
       this.prisma.product.count({ where }),
     ]);
@@ -348,7 +355,7 @@ export class CatalogsService {
         where,
         skip: (query.page - 1) * query.pageSize,
         take: query.pageSize,
-        orderBy: this.materialSort(query),
+        orderBy: [this.materialSort(query), { id: 'asc' }],
       }),
       this.prisma.material.count({ where }),
     ]);

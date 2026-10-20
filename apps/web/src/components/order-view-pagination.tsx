@@ -1,4 +1,5 @@
 import { Button } from "@/components/ui/button";
+import { SearchableSelect } from "@/components/searchable-select";
 
 export function OrderViewPagination({
   page,
@@ -27,19 +28,19 @@ export function OrderViewPagination({
         {pages}
       </span>
       <div className="flex flex-wrap items-center gap-2">
-        <label className="flex items-center gap-2">
+        <div className="flex items-center gap-2">
           Por página
-          <select
-            aria-label="Ordens por página"
-            className="h-11 rounded-md border bg-card px-2 sm:h-8"
-            value={pageSize}
-            onChange={(event) => onPageSize(Number(event.target.value))}
-          >
-            {[10, 20, 30, 50, 100].map((size) => (
-              <option key={size}>{size}</option>
-            ))}
-          </select>
-        </label>
+          <SearchableSelect
+            label="Ordens por página"
+            className="w-20 sm:h-8 px-2 text-xs"
+            value={String(pageSize)}
+            onValueChange={(value) => onPageSize(Number(value))}
+            options={[10, 20, 30, 50, 100].map((size) => ({
+              value: String(size),
+              label: String(size),
+            }))}
+          />
+        </div>
         <Button
           variant="outline"
           size="sm"

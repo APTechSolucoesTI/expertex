@@ -34,17 +34,16 @@ import {
   MultiCombobox,
   type ComboboxOption,
 } from "@/components/multi-combobox";
+import { OrderItemsSummary } from "@/components/order-items-summary";
+import { OrderCalendarCards } from "@/components/order-calendar-cards";
 import { PageHeader } from "@/components/page-header";
-import {
-  ItemStatusSummary,
-  OrderStatusSummary,
-} from "@/components/order-status";
+import { OrderStatusSummary } from "@/components/order-status";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, formatDate, formatNumber } from "@/lib/api";
-import type { ListResult, Order, OrderItem, User } from "@/lib/types";
+import type { ListResult, Order, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { productionLanes } from "@expertex/shared";
@@ -257,7 +256,7 @@ export default function OrdersPage() {
           }}
         >
           <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-            <TabsList className="h-auto max-w-full flex-wrap justify-start gap-1">
+            <TabsList className="max-w-full flex-wrap justify-start gap-1 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:h-11 sm:[&>[data-slot=tabs-trigger]]:h-8">
               <TabsTrigger value="kanban">
                 <Columns3 /> Kanban
               </TabsTrigger>
@@ -288,15 +287,7 @@ export default function OrdersPage() {
             />
           )}
           <TabsContent value="kanban">
-            <ProductionKanban
-              orders={orders.map((order) => ({
-                ...order,
-                items: order.items.filter(
-                  (item) =>
-                    !statuses.length || statuses.includes(item.boardStage),
-                ),
-              }))}
-            />
+            <ProductionKanban orders={orders} />
           </TabsContent>
           <TabsContent value="list">
             <ProductionList orders={orders} />
@@ -371,12 +362,10 @@ function Metric({
 }
 
 function ProductionKanban({ orders }: { orders: Order[] }) {
-  const items = orders.flatMap((order) =>
-    order.items
-      .filter((item) => item.status !== "CANCELED")
-      .map((item) => ({ order, item })),
+  const visibleOrders = orders.filter(
+    (order) => order.operationalStatus !== "CANCELED",
   );
-  if (!items.length)
+  if (!visibleOrders.length)
     return (
       <DataState
         type="empty"
@@ -388,8 +377,8 @@ function ProductionKanban({ orders }: { orders: Order[] }) {
     <div className="overflow-x-auto pb-4">
       <div className="grid min-w-[1100px] grid-cols-5 gap-3">
         {lanes.map(([status, label]) => {
-          const laneItems = items.filter(
-            (row) => row.item.boardStage === status,
+          const laneItems = visibleOrders.filter(
+            (order) => order.boardStage === status,
           );
           return (
             <section
@@ -405,37 +394,38 @@ function ProductionKanban({ orders }: { orders: Order[] }) {
                 </span>
               </header>
               <div className="min-h-28 space-y-2">
-                {laneItems.map(({ order, item }) => (
+                {laneItems.map((order) => (
                   <Link
-                    key={item.id}
+                    key={order.id}
                     href={`/pedidos/${order.id}`}
                     className="block rounded-lg border bg-card p-3 shadow-card transition hover:border-primary/40 hover:bg-secondary/30"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <span className="font-mono text-xs font-bold text-primary">
+                      <span className="min-w-0 break-words font-mono text-xs font-bold text-primary">
                         OS #{order.number}
                       </span>
                     </div>
-                    <p className="mt-2 truncate text-xs font-semibold">
+                    <p
+                      className="mt-2 truncate text-xs font-semibold"
+                      title={order.customer.name}
+                    >
                       {order.customer.name}
                     </p>
-                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                      {item.product.description}
-                    </p>
+                    <OrderItemsSummary order={order} className="mt-3" />
                     <div className="mt-3">
-                      <ItemStatusSummary item={item} compact />
+                      <OrderStatusSummary order={order} />
                     </div>
                     <div className="mt-3 flex items-center justify-between border-t pt-2 text-xs">
-                      <span>{formatNumber(item.quantity, 1)} itens</span>
+                      <span>{order.items.length} modelos</span>
                       <span className="tabular">
-                        {formatDate(item.dueDate)}
+                        {formatDate(order.dueDate)}
                       </span>
                     </div>
                   </Link>
                 ))}
                 {!laneItems.length && (
                   <div className="grid min-h-24 place-items-center rounded-md border border-dashed text-xs text-muted-foreground">
-                    Nenhum item
+                    Nenhum pedido
                   </div>
                 )}
               </div>
@@ -472,14 +462,12 @@ function ProductionList({ orders }: { orders: Order[] }) {
               <p className="truncate text-xs font-semibold">
                 {order.customer.name}
               </p>
-              <p className="truncate text-xs text-muted-foreground">
-                {order.items.map((item) => item.product.description).join(", ")}
-              </p>
+              <OrderItemsSummary order={order} className="mt-2" />
             </div>
             <OrderStatusSummary order={order} />
             <span className="text-xs tabular">{formatDate(order.dueDate)}</span>
             <span className="text-right text-xs font-semibold tabular">
-              {formatNumber(order.totalQuantity, 1)} itens
+              Qtd. total: {formatNumber(order.totalQuantity, 3)}
             </span>
           </Link>
         ))}
@@ -516,10 +504,8 @@ function ProductionCalendar({
       ),
     [end, start],
   );
-  const entries = orders.flatMap((order) =>
-    order.items
-      .filter((item) => item.status !== "CANCELED")
-      .map((item) => ({ order, item })),
+  const entries = orders.filter(
+    (order) => order.operationalStatus !== "CANCELED",
   );
   return (
     <Card className="gap-0 overflow-hidden py-0 shadow-card">
@@ -529,7 +515,7 @@ function ProductionCalendar({
             {format(month, "MMMM 'de' yyyy", { locale: ptBR })}
           </h2>
           <p className="text-xs text-muted-foreground">
-            Agenda de prazos da fábrica por item de produção
+            Agenda de prazos dos pedidos · modelos e quantidades juntos
           </p>
         </div>
         <div className="flex items-center gap-1">
@@ -587,11 +573,12 @@ function ProductionCalendar({
               {days.map((day) => {
                 const dayKey = format(day, "yyyy-MM-dd");
                 const due = entries.filter(
-                  ({ item }) => item.dueDate.slice(0, 10) === dayKey,
+                  (order) => order.dueDate.slice(0, 10) === dayKey,
                 );
                 return (
                   <div
                     key={day.toISOString()}
+                    data-calendar-date={dayKey}
                     className={cn(
                       "min-h-36 bg-card p-2",
                       !isSameMonth(day, month) &&
@@ -610,24 +597,11 @@ function ProductionCalendar({
                       </span>
                       {due.length > 0 && (
                         <span className="text-[10px] text-muted-foreground">
-                          {due.length} {due.length === 1 ? "item" : "itens"}
+                          {due.length} {due.length === 1 ? "pedido" : "pedidos"}
                         </span>
                       )}
                     </div>
-                    <div className="space-y-1.5">
-                      {due.slice(0, 3).map(({ order, item }) => (
-                        <CalendarEntry
-                          key={item.id}
-                          order={order}
-                          item={item}
-                        />
-                      ))}
-                      {due.length > 3 && (
-                        <p className="px-1 text-[10px] font-medium text-primary">
-                          + {due.length - 3} itens no dia
-                        </p>
-                      )}
-                    </div>
+                    <OrderCalendarCards orders={due} />
                   </div>
                 );
               })}
@@ -636,41 +610,5 @@ function ProductionCalendar({
         </div>
       )}
     </Card>
-  );
-}
-
-function CalendarEntry({ order, item }: { order: Order; item: OrderItem }) {
-  const border =
-    item.deadlineStatus === "OVERDUE"
-      ? "border-l-red-500"
-      : item.deadlineStatus === "DUE_SOON"
-        ? "border-l-amber-500"
-        : "border-l-primary";
-  return (
-    <Link
-      href={`/pedidos/${order.id}`}
-      className={cn(
-        "block rounded-md border border-l-[3px] bg-background p-2 transition hover:bg-secondary/70",
-        border,
-      )}
-    >
-      <div className="flex items-center justify-between gap-1">
-        <span className="font-mono text-[10px] font-bold text-primary">
-          #{order.number}
-        </span>
-      </div>
-      <div className="mt-1.5">
-        <ItemStatusSummary item={item} compact />
-      </div>
-      <p className="mt-1 truncate text-[10px] font-medium">
-        {order.customer.name}
-      </p>
-      <p className="truncate text-[10px] text-muted-foreground">
-        {item.product.description}
-      </p>
-      <p className="mt-1 text-right text-[10px] font-semibold tabular">
-        {formatNumber(item.quantity, 1)} itens
-      </p>
-    </Link>
   );
 }

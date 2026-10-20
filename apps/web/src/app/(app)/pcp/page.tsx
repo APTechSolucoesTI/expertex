@@ -37,11 +37,11 @@ import {
   MultiCombobox,
   type ComboboxOption,
 } from "@/components/multi-combobox";
+import { OrderItemsSummary } from "@/components/order-items-summary";
+import { OrderCalendarCards } from "@/components/order-calendar-cards";
 import { PageHeader } from "@/components/page-header";
-import {
-  ItemStatusSummary,
-  OrderStatusSummary,
-} from "@/components/order-status";
+import { SearchableSelect } from "@/components/searchable-select";
+import { OrderStatusSummary } from "@/components/order-status";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import {
@@ -55,7 +55,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, formatCurrency, formatDate, formatNumber } from "@/lib/api";
-import type { ListResult, Order, OrderItem, User } from "@/lib/types";
+import type { ListResult, Order, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import { productionLanes } from "@expertex/shared";
@@ -128,8 +128,8 @@ export default function PcpPage() {
     enabled: tab === "calendar",
   });
   const statusMutation = useMutation({
-    mutationFn: ({ itemId, status }: { itemId: string; status: string }) =>
-      api(`/orders/items/${itemId}/status`, {
+    mutationFn: ({ orderId, status }: { orderId: string; status: string }) =>
+      api(`/orders/${orderId}/status`, {
         method: "PATCH",
         body: JSON.stringify({
           status,
@@ -301,7 +301,7 @@ export default function PcpPage() {
             setPage(1);
           }}
         >
-          <TabsList className="mb-4 h-auto max-w-full flex-wrap justify-start gap-1">
+          <TabsList className="mb-4 max-w-full flex-wrap justify-start gap-1 group-data-[orientation=horizontal]/tabs:h-auto [&>[data-slot=tabs-trigger]]:h-11 sm:[&>[data-slot=tabs-trigger]]:h-8">
             <TabsTrigger value="kanban">
               <Columns3 /> Kanban
             </TabsTrigger>
@@ -329,18 +329,12 @@ export default function PcpPage() {
           )}
           <TabsContent value="kanban">
             <Kanban
-              orders={orders.map((order) => ({
-                ...order,
-                items: order.items.filter(
-                  (item) =>
-                    !statuses.length || statuses.includes(item.boardStage),
-                ),
-              }))}
+              orders={orders}
               pending={statusMutation.isPending || cancelMutation.isPending}
               canMove={canMove}
               canCancel={canCancel}
-              onMove={(itemId, status) =>
-                statusMutation.mutate({ itemId, status })
+              onMove={(orderId, status) =>
+                statusMutation.mutate({ orderId, status })
               }
               onCancel={cancelOrder}
             />
@@ -507,9 +501,7 @@ function PcpList({
               <p className="truncate text-xs font-semibold">
                 {order.customer.name}
               </p>
-              <p className="truncate text-xs text-muted-foreground">
-                {order.items.map((item) => item.product.description).join(", ")}
-              </p>
+              <OrderItemsSummary order={order} className="mt-2" />
             </div>
             <OrderStatusSummary order={order} />
             <span className="text-xs tabular">{formatDate(order.dueDate)}</span>
@@ -559,24 +551,22 @@ function Kanban({
   pending: boolean;
   canMove: boolean;
   canCancel: boolean;
-  onMove: (itemId: string, status: string) => void;
+  onMove: (orderId: string, status: string) => void;
   onCancel: (order: Order) => void;
 }) {
   const [dragging, setDragging] = useState<{
-    itemId: string;
+    orderId: string;
     status: string;
   } | null>(null);
   const [overLane, setOverLane] = useState<string | null>(null);
-  const items = orders.flatMap((order) =>
-    order.items
-      .filter((item) => item.status !== "CANCELED")
-      .map((item) => ({ order, item })),
+  const visibleOrders = orders.filter(
+    (order) => order.operationalStatus !== "CANCELED",
   );
   const drop = (status: string) => {
     if (!dragging) return;
     if (!allowed(dragging.status).includes(status))
       toast.error("Essa mudança de etapa não é permitida.");
-    else onMove(dragging.itemId, status);
+    else onMove(dragging.orderId, status);
     setDragging(null);
     setOverLane(null);
   };
@@ -584,8 +574,8 @@ function Kanban({
     <div className="overflow-x-auto pb-4">
       <div className="grid min-w-[1100px] grid-cols-5 gap-3">
         {lanes.map(([status, label]) => {
-          const laneItems = items.filter(
-            (row) => row.item.boardStage === status,
+          const laneItems = visibleOrders.filter(
+            (order) => order.boardStage === status,
           );
           const accepts = dragging
             ? allowed(dragging.status).includes(status)
@@ -619,16 +609,21 @@ function Kanban({
                 </span>
               </header>
               <div className="min-h-28 space-y-2">
-                {laneItems.map(({ order, item }) => (
+                {laneItems.map((order) => (
                   <article
-                    key={item.id}
+                    key={order.id}
                     draggable={
-                      canMove && !pending && allowed(item.boardStage).length > 0
+                      canMove &&
+                      !pending &&
+                      allowed(order.boardStage).length > 0
                     }
                     onDragStart={(event) => {
                       event.dataTransfer.effectAllowed = "move";
-                      event.dataTransfer.setData("text/plain", item.id);
-                      setDragging({ itemId: item.id, status: item.boardStage });
+                      event.dataTransfer.setData("text/plain", order.id);
+                      setDragging({
+                        orderId: order.id,
+                        status: order.boardStage,
+                      });
                     }}
                     onDragEnd={() => {
                       setDragging(null);
@@ -636,7 +631,7 @@ function Kanban({
                     }}
                     className={cn(
                       "rounded-lg border bg-card p-3 shadow-card transition",
-                      dragging?.itemId === item.id && "opacity-45",
+                      dragging?.orderId === order.id && "opacity-45",
                     )}
                   >
                     <div className="flex items-center gap-2">
@@ -648,41 +643,40 @@ function Kanban({
                       />
                       <Link
                         href={`/pedidos/${order.id}?origem=pcp`}
-                        className="font-mono text-xs font-bold text-primary"
+                        className="min-w-0 break-words font-mono text-xs font-bold text-primary"
                       >
                         OS #{order.number}
                       </Link>
-                      {pending && dragging?.itemId === item.id && (
+                      {pending && dragging?.orderId === order.id && (
                         <Loader2 className="ml-auto size-3 animate-spin" />
                       )}
                     </div>
-                    <p className="mt-2 truncate text-xs font-semibold">
+                    <p
+                      className="mt-2 truncate text-xs font-semibold"
+                      title={order.customer.name}
+                    >
                       {order.customer.name}
                     </p>
-                    <p className="mt-1 line-clamp-2 text-xs text-muted-foreground">
-                      {item.product.description}
-                    </p>
+                    <OrderItemsSummary order={order} className="mt-3" />
                     <div className="mt-3">
-                      <ItemStatusSummary item={item} compact />
+                      <OrderStatusSummary order={order} />
                       <p className="mt-2 text-xs tabular-nums text-muted-foreground">
-                        Prazo: {formatDate(item.dueDate)}
+                        Prazo: {formatDate(order.dueDate)}
                       </p>
                     </div>
                     {order.financialAccess && (
                       <div className="mt-3 flex items-center justify-between border-t pt-2">
                         <span className="text-[10px] text-muted-foreground">
-                          Valor do item
+                          Valor do pedido
                         </span>
                         <span className="text-xs font-semibold tabular">
-                          {formatCurrency(
-                            item.quantity * (item.unitValue ?? 0),
-                          )}
+                          {formatCurrency(order.totalValue ?? 0)}
                         </span>
                       </div>
                     )}
                     <div className="mt-3 flex items-center gap-2">
                       {order.financialAccess &&
-                        item.boardStage === "COMPLETED" && (
+                        order.boardStage === "COMPLETED" && (
                           <Button asChild size="sm" variant="outline">
                             <Link href={`/pedidos/${order.id}?origem=pcp`}>
                               Faturar
@@ -690,23 +684,21 @@ function Kanban({
                           </Button>
                         )}
                       {canMove && allowed(status).length > 0 && (
-                        <select
-                          aria-label={`Mover etapa da OS ${order.number}`}
+                        <SearchableSelect
+                          label={`Mover etapa da OS ${order.number}`}
                           disabled={pending}
-                          className="h-11 sm:h-8 min-w-0 flex-1 rounded border bg-background px-2 text-xs"
+                          className="sm:h-8 flex-1 px-2 text-xs"
                           value=""
-                          onChange={(event) =>
-                            event.target.value &&
-                            onMove(item.id, event.target.value)
-                          }
-                        >
-                          <option value="">Mover para…</option>
-                          {allowed(status).map((next) => (
-                            <option key={next} value={next}>
-                              {lanes.find(([stage]) => stage === next)?.[1]}
-                            </option>
-                          ))}
-                        </select>
+                          placeholder="Mover para…"
+                          searchPlaceholder="Pesquisar etapa…"
+                          onValueChange={(next) => onMove(order.id, next)}
+                          options={allowed(status).map((next) => ({
+                            value: next,
+                            label:
+                              lanes.find(([stage]) => stage === next)?.[1] ??
+                              next,
+                          }))}
+                        />
                       )}
                       {canCancel && order.operationalStatus !== "CANCELED" && (
                         <Button
@@ -730,7 +722,9 @@ function Kanban({
                       accepts && "border-primary/50 text-primary",
                     )}
                   >
-                    <span>{accepts ? "Solte o item aqui" : "Nenhum item"}</span>
+                    <span>
+                      {accepts ? "Solte o pedido aqui" : "Nenhum pedido"}
+                    </span>
                   </div>
                 )}
               </div>
@@ -780,10 +774,8 @@ function CalendarView({
       ),
     [end, start],
   );
-  const entries = orders.flatMap((order) =>
-    order.items
-      .filter((item) => item.status !== "CANCELED")
-      .map((item) => ({ order, item })),
+  const entries = orders.filter(
+    (order) => order.operationalStatus !== "CANCELED",
   );
   return (
     <Card className="gap-0 overflow-hidden py-0 shadow-card">
@@ -793,7 +785,7 @@ function CalendarView({
             {format(month, "MMMM 'de' yyyy", { locale: ptBR })}
           </h2>
           <p className="text-xs text-muted-foreground">
-            Prazos por item de produção
+            Prazos dos pedidos · modelos e quantidades no mesmo cartão
           </p>
         </div>
         <div className="flex items-center gap-1">
@@ -851,11 +843,12 @@ function CalendarView({
               {days.map((day) => {
                 const dayKey = format(day, "yyyy-MM-dd");
                 const due = entries.filter(
-                  ({ item }) => item.dueDate.slice(0, 10) === dayKey,
+                  (order) => order.dueDate.slice(0, 10) === dayKey,
                 );
                 return (
                   <div
                     key={day.toISOString()}
+                    data-calendar-date={dayKey}
                     className={cn(
                       "min-h-36 bg-card p-2",
                       !isSameMonth(day, month) &&
@@ -874,24 +867,11 @@ function CalendarView({
                       </span>
                       {due.length > 0 && (
                         <span className="text-[10px] text-muted-foreground">
-                          {due.length} {due.length === 1 ? "item" : "itens"}
+                          {due.length} {due.length === 1 ? "pedido" : "pedidos"}
                         </span>
                       )}
                     </div>
-                    <div className="space-y-1.5">
-                      {due.slice(0, 3).map(({ order, item }) => (
-                        <CalendarEntry
-                          key={item.id}
-                          order={order}
-                          item={item}
-                        />
-                      ))}
-                      {due.length > 3 && (
-                        <p className="px-1 text-[10px] font-medium text-primary">
-                          + {due.length - 3} itens no dia
-                        </p>
-                      )}
-                    </div>
+                    <OrderCalendarCards orders={due} administrative />
                   </div>
                 );
               })}
@@ -900,43 +880,5 @@ function CalendarView({
         </div>
       )}
     </Card>
-  );
-}
-
-function CalendarEntry({ order, item }: { order: Order; item: OrderItem }) {
-  const border =
-    item.deadlineStatus === "OVERDUE"
-      ? "border-l-red-500"
-      : item.deadlineStatus === "DUE_SOON"
-        ? "border-l-amber-500"
-        : "border-l-primary";
-  return (
-    <Link
-      href={`/pedidos/${order.id}?origem=pcp`}
-      className={cn(
-        "block rounded-md border border-l-[3px] bg-background p-2 transition hover:bg-secondary/70",
-        border,
-      )}
-    >
-      <div className="flex items-center justify-between gap-1">
-        <span className="font-mono text-[10px] font-bold text-primary">
-          #{order.number}
-        </span>
-      </div>
-      <div className="mt-1.5">
-        <ItemStatusSummary item={item} compact />
-      </div>
-      <p className="mt-1 truncate text-[10px] font-medium">
-        {order.customer.name}
-      </p>
-      <p className="truncate text-[10px] text-muted-foreground">
-        {item.product.description}
-      </p>
-      {order.financialAccess && (
-        <p className="mt-1 text-right text-[10px] font-semibold tabular">
-          {formatCurrency(item.quantity * (item.unitValue ?? 0))}
-        </p>
-      )}
-    </Link>
   );
 }

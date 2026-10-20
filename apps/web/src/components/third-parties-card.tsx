@@ -144,6 +144,9 @@ export function ThirdPartiesCard() {
       setEditing(null);
       queryClient.invalidateQueries({ queryKey: ["third-parties"] });
       queryClient.invalidateQueries({ queryKey: ["third-party-options"] });
+      queryClient.invalidateQueries({
+        queryKey: ["select-options", "third-party-options"],
+      });
     },
     onError: (error) => toast.error(error.message),
   });

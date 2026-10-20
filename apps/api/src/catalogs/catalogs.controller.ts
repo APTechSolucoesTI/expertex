@@ -68,8 +68,25 @@ export class CatalogsController {
 
   @Get('third-parties/options')
   @RequirePermissions('orders:view')
-  thirdPartyOptions(@Query('search') search?: string) {
-    return this.service.thirdPartyOptions(search?.trim().slice(0, 80));
+  thirdPartyOptions(
+    @Query(
+      new ZodPipe(
+        z.object({
+          search: z
+            .string()
+            .trim()
+            .transform((value) => value.slice(0, 80))
+            .optional(),
+          page: z.coerce.number().int().positive().optional(),
+        }),
+      ),
+    )
+    query: {
+      search?: string;
+      page?: number;
+    },
+  ) {
+    return this.service.thirdPartyOptions(query.search, query.page);
   }
   @Get('third-parties')
   @RequirePermissions('third_parties:view')
