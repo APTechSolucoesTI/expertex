@@ -42,7 +42,11 @@ export function OrderEditButton({
     queryKey: ["me"],
     queryFn: () => api<User>("/auth/me"),
   });
-  if (!user.data?.permissions.includes("orders:edit") || order.archivedAt)
+  if (
+    !user.data?.permissions.includes("orders:edit") ||
+    !user.data?.permissions.includes("pcp:view") ||
+    order.archivedAt
+  )
     return null;
   return (
     <>

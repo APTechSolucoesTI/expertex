@@ -342,15 +342,23 @@ describe('permissão HTTP para editar ordens', () => {
     expect(update).not.toHaveBeenCalled();
   });
   it('permite edição sem exigir permissão de financeiro ou alteração de etapas', async () => {
-    permissions = ['orders:edit'];
+    permissions = ['pcp:view', 'orders:edit'];
     await request(app.getHttpServer())
       .patch(`/orders/${ids.order}`)
       .send(payload())
       .expect(200);
     expect(update).toHaveBeenCalledWith(ids.order, payload(), ids.user);
   });
+  it('bloqueia edição pela produção sem acesso ao PCP, mesmo com orders:edit', async () => {
+    permissions = ['orders:view', 'orders:edit'];
+    await request(app.getHttpServer())
+      .patch(`/orders/${ids.order}`)
+      .send(payload())
+      .expect(403);
+    expect(update).not.toHaveBeenCalled();
+  });
   it('retorna validação quando um cliente tenta enviar valor financeiro', async () => {
-    permissions = ['orders:edit'];
+    permissions = ['pcp:view', 'orders:edit'];
     await request(app.getHttpServer())
       .patch(`/orders/${ids.order}`)
       .send({ ...payload(), items: [{ ...payload().items[0], unitValue: 10 }] })

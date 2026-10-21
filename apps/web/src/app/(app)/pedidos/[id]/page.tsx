@@ -188,7 +188,7 @@ export default function OrderDetailPage() {
         description={order.customer.name}
         action={
           <div className="flex flex-wrap gap-2">
-            <OrderEditButton order={order} />
+            {fromPcp && <OrderEditButton order={order} />}
             {canChangeProduction &&
               !order.outsourced &&
               order.items.filter((item) => item.status !== "CANCELED").length >

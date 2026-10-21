@@ -38,6 +38,7 @@ import {
   type ComboboxOption,
 } from "@/components/multi-combobox";
 import { OrderItemsSummary } from "@/components/order-items-summary";
+import { OrderEditButton } from "@/components/order-edit-button";
 import { OrderCalendarCards } from "@/components/order-calendar-cards";
 import { PageHeader } from "@/components/page-header";
 import { SearchableSelect } from "@/components/searchable-select";
@@ -489,7 +490,7 @@ function PcpList({
         {orders.map((order) => (
           <div
             key={order.id}
-            className="grid gap-3 p-3 hover:bg-muted/50 lg:grid-cols-[88px_minmax(170px,1fr)_minmax(230px,1.5fr)_92px_110px_80px] lg:items-center"
+            className="grid gap-3 p-3 hover:bg-muted/50 lg:grid-cols-[72px_minmax(0,1fr)_minmax(180px,1.3fr)_88px_100px_112px] lg:items-center"
           >
             <Link
               href={`/pedidos/${order.id}?origem=pcp`}
@@ -511,6 +512,7 @@ function PcpList({
                 : "Restrito"}
             </span>
             <div className="flex justify-end gap-1">
+              <OrderEditButton order={order} compact />
               {order.operationalStatus !== "CANCELED" && canCancel && (
                 <Button
                   variant="ghost"
@@ -650,6 +652,9 @@ function Kanban({
                       {pending && dragging?.orderId === order.id && (
                         <Loader2 className="ml-auto size-3 animate-spin" />
                       )}
+                      <div className="ml-auto">
+                        <OrderEditButton order={order} compact />
+                      </div>
                     </div>
                     <p
                       className="mt-2 truncate text-xs font-semibold"

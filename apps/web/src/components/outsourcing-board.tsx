@@ -4,6 +4,7 @@ import { outsourcingLanes } from "@expertex/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Ban, GripVertical, Loader2 } from "lucide-react";
 import Link from "next/link";
+import { OrderEditButton } from "@/components/order-edit-button";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -155,6 +156,11 @@ export function OutsourcingBoard({
                             receive.variables === order.id && (
                               <Loader2 className="ml-auto size-3 animate-spin" />
                             )}
+                          {administrative && (
+                            <div className="ml-auto">
+                              <OrderEditButton order={order} compact />
+                            </div>
+                          )}
                         </div>
                         <p
                           className="mt-2 truncate text-xs font-semibold"

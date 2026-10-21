@@ -35,7 +35,6 @@ import {
   type ComboboxOption,
 } from "@/components/multi-combobox";
 import { OrderItemsSummary } from "@/components/order-items-summary";
-import { OrderEditButton } from "@/components/order-edit-button";
 import { OrderCalendarCards } from "@/components/order-calendar-cards";
 import { PageHeader } from "@/components/page-header";
 import { OrderStatusSummary } from "@/components/order-status";
@@ -476,7 +475,6 @@ function ProductionList({ orders }: { orders: Order[] }) {
                 Qtd. total: {formatNumber(order.totalQuantity, 3)}
               </span>
             </Link>
-            <OrderEditButton order={order} compact />
           </div>
         ))}
       </div>

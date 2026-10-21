@@ -54,7 +54,7 @@ export class OrdersController {
     return this.service.detail(id, user.permissions.includes('orders:bill'));
   }
   @Get('edit-options/:resource')
-  @RequirePermissions('orders:edit')
+  @RequirePermissions('pcp:view', 'orders:edit')
   editOptions(
     @Param(
       'resource',
@@ -94,7 +94,7 @@ export class OrdersController {
     );
   }
   @Patch(':id')
-  @RequirePermissions('orders:edit')
+  @RequirePermissions('pcp:view', 'orders:edit')
   update(
     @Param('id', new ZodPipe(z.string().uuid())) id: string,
     @Body(new ZodPipe(orderEditSchema)) body: OrderEditInput,
