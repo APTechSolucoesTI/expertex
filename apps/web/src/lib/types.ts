@@ -7,6 +7,7 @@ export type User = {
 };
 export type OrderItem = {
   id: string;
+  notes?: string | null;
   quantity: number;
   unitValue: number | null;
   billedQuantity: number | null;
@@ -66,6 +67,7 @@ export type Order = {
   source?: string | null;
   createdAt?: string;
   updatedAt?: string;
+  archivedAt?: string | null;
   operationalStatus: string;
   boardStage: string;
   outsourced: boolean;

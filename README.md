@@ -92,6 +92,12 @@ Consulte [docs/IMPORT_LEGACY.md](docs/IMPORT_LEGACY.md) e [docs/SPREADSHEET_MAPP
 
 ## Qualidade
 
+### Edição de ordens de produção
+
+O botão **Editar OP**, no detalhe e na listagem, exige **Ordens de produção → Editar** (`orders:edit`). O `PATCH /orders/:id` valida a mesma permissão na API. A edição atualiza número, cliente, liberação, prazos, observações, produto, quantidade e materiais dos itens existentes, sem recriar itens nem alterar valores, faturamento ou etapas. Nas OPs terceirizadas, permite trocar o terceiro responsável preservando envio, recebimento e histórico. Os seletores pesquisam cadastros ativos com paginação no servidor, por endpoints de opções restritos a `orders:edit`, sem exigir acesso às telas de cadastro.
+
+Alterações são transacionais e auditadas. Uma versão desatualizada exige recarregar a OP; ordens arquivadas não são editáveis. Quantidade menor que a já faturada e troca de produto já faturado são recusadas. Não há nova migration ou variável de ambiente.
+
 ```bash
 pnpm lint
 pnpm typecheck

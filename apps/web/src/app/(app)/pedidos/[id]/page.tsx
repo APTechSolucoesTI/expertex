@@ -25,6 +25,7 @@ import { invalidateOrderViews } from "@/lib/order-views";
 import { generateOrderPdf } from "@/lib/order-pdf";
 import type { Order, OrderItem, User } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
+import { OrderEditButton } from "@/components/order-edit-button";
 import { ItemStatusSummary } from "@/components/order-status";
 import { DataState, LoadingState } from "@/components/data-state";
 import { StatusBadge } from "@/components/status-badge";
@@ -187,6 +188,7 @@ export default function OrderDetailPage() {
         description={order.customer.name}
         action={
           <div className="flex flex-wrap gap-2">
+            <OrderEditButton order={order} />
             {canChangeProduction &&
               !order.outsourced &&
               order.items.filter((item) => item.status !== "CANCELED").length >

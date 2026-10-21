@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -10,6 +11,7 @@ import {
   orderProductionStage,
   outsourcingStage,
   type ListQuery,
+  type OrderEditInput,
 } from '@expertex/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import {
@@ -59,6 +61,65 @@ const detailInclude = {
 @Injectable()
 export class OrdersService {
   constructor(private readonly prisma: PrismaService) {}
+  async editOptions(
+    resource: 'customers' | 'products' | 'materials',
+    query: ListQuery,
+  ) {
+    const skip = (query.page - 1) * query.pageSize;
+    const search = {
+      contains: query.search ?? '',
+      mode: 'insensitive' as const,
+    };
+    if (resource === 'customers') {
+      const where = {
+        active: true,
+        OR: [{ name: search }, { code: search }, { tradeName: search }],
+      };
+      const [items, total] = await this.prisma.$transaction([
+        this.prisma.customer.findMany({
+          where,
+          select: { id: true, name: true, code: true, tradeName: true },
+          orderBy: [{ name: 'asc' }, { id: 'asc' }],
+          skip,
+          take: query.pageSize,
+        }),
+        this.prisma.customer.count({ where }),
+      ]);
+      return { items, total, page: query.page, pageSize: query.pageSize };
+    }
+    if (resource === 'products') {
+      const where = {
+        active: true,
+        OR: [{ description: search }, { sku: search }],
+      };
+      const [items, total] = await this.prisma.$transaction([
+        this.prisma.product.findMany({
+          where,
+          select: { id: true, description: true, sku: true, unit: true },
+          orderBy: [{ description: 'asc' }, { id: 'asc' }],
+          skip,
+          take: query.pageSize,
+        }),
+        this.prisma.product.count({ where }),
+      ]);
+      return { items, total, page: query.page, pageSize: query.pageSize };
+    }
+    const where = {
+      active: true,
+      OR: [{ description: search }, { code: search }],
+    };
+    const [items, total] = await this.prisma.$transaction([
+      this.prisma.material.findMany({
+        where,
+        select: { id: true, description: true, code: true, unit: true },
+        orderBy: [{ description: 'asc' }, { id: 'asc' }],
+        skip,
+        take: query.pageSize,
+      }),
+      this.prisma.material.count({ where }),
+    ]);
+    return { items, total, page: query.page, pageSize: query.pageSize };
+  }
   async list(query: ListQuery, canViewFinancial = false) {
     const statuses = (query.status ?? '').split(',').filter(Boolean);
     if (
@@ -341,6 +402,213 @@ export class OrdersService {
     });
     return this.detail(createdId, canSetFinancialValues);
   }
+  async update(id: string, data: OrderEditInput, userId: string) {
+    try {
+      return await this.prisma.$transaction(
+        async (tx) => {
+          const current = await tx.order.findUnique({
+            where: { id },
+            include: {
+              items: { include: { materials: true, outsourcing: true } },
+            },
+          });
+          if (!current || current.archivedAt)
+            throw new NotFoundException('Ordem de produção não encontrada.');
+          if (current.updatedAt.toISOString() !== data.expectedUpdatedAt)
+            throw new ConflictException(
+              'Esta ordem foi alterada por outra pessoa. Feche a edição, atualize a página e tente novamente.',
+            );
+          if (
+            current.items.length !== data.items.length ||
+            data.items.some(
+              (item) =>
+                !current.items.some((existing) => existing.id === item.id),
+            )
+          )
+            throw new BadRequestException(
+              'A edição deve manter os itens existentes desta ordem.',
+            );
+
+          if (
+            data.customerId !== current.customerId &&
+            !(await tx.customer.findFirst({
+              where: { id: data.customerId, active: true },
+              select: { id: true },
+            }))
+          )
+            throw new BadRequestException('Selecione um cliente ativo.');
+          const productIds = [
+            ...new Set(data.items.map((item) => item.productId)),
+          ];
+          const products = await tx.product.findMany({
+            where: { id: { in: productIds } },
+            select: { id: true, active: true },
+          });
+          const materialIds = [
+            ...new Set(
+              data.items.flatMap((item) =>
+                item.materials.map((link) => link.materialId),
+              ),
+            ),
+          ];
+          const materials = await tx.material.findMany({
+            where: { id: { in: materialIds } },
+            select: { id: true, active: true },
+          });
+          for (const item of data.items) {
+            const existing = current.items.find((row) => row.id === item.id)!;
+            const product = products.find((row) => row.id === item.productId);
+            if (
+              !product ||
+              (!product.active && existing.productId !== item.productId)
+            )
+              throw new BadRequestException('Selecione um produto ativo.');
+            if (Number(existing.billedQuantity) > item.quantity)
+              throw new BadRequestException(
+                'A quantidade não pode ser menor que a já faturada.',
+              );
+            if (
+              Number(existing.billedQuantity) > 0 &&
+              existing.productId !== item.productId
+            )
+              throw new BadRequestException(
+                'Não é possível trocar o produto de um item já faturado.',
+              );
+            for (const link of item.materials) {
+              const material = materials.find(
+                (row) => row.id === link.materialId,
+              );
+              if (
+                !material ||
+                (!material.active &&
+                  !existing.materials.some(
+                    (row) => row.materialId === link.materialId,
+                  ))
+              )
+                throw new BadRequestException('Selecione materiais ativos.');
+            }
+          }
+          const oldValue = {
+            number: current.number,
+            customerId: current.customerId,
+            releaseDate: current.releaseDate.toISOString().slice(0, 10),
+            dueDate: current.dueDate.toISOString().slice(0, 10),
+            notes: current.notes,
+            items: current.items.map((item) => ({
+              id: item.id,
+              thirdPartyId: item.outsourcing?.thirdPartyId ?? null,
+              productId: item.productId,
+              quantity: Number(item.quantity),
+              dueDate: item.dueDate?.toISOString().slice(0, 10) ?? '',
+              notes: item.notes,
+              materials: item.materials.map((link) => ({
+                materialId: link.materialId,
+                quantity: Number(link.quantity),
+                unit: link.unit,
+              })),
+            })),
+          };
+          const outsourcedItems = current.items.filter(
+            (item) => item.outsourced,
+          );
+          const thirdParty = data.thirdPartyId
+            ? await tx.thirdParty.findUnique({
+                where: { id: data.thirdPartyId },
+                select: { id: true, name: true, active: true },
+              })
+            : null;
+          if (
+            data.thirdPartyId &&
+            (!outsourcedItems.length ||
+              !thirdParty ||
+              (!thirdParty.active &&
+                outsourcedItems.some(
+                  (item) => item.outsourcing?.thirdPartyId !== thirdParty.id,
+                )))
+          )
+            throw new BadRequestException(
+              'Selecione um terceiro ativo para a ordem terceirizada.',
+            );
+          const updated = await tx.order.update({
+            where: { id },
+            data: {
+              number: data.number,
+              customerId: data.customerId,
+              releaseDate: new Date(`${data.releaseDate}T00:00:00Z`),
+              dueDate: new Date(`${data.dueDate}T00:00:00Z`),
+              notes: data.notes || null,
+              updatedById: userId,
+            },
+            select: { id: true, updatedAt: true },
+          });
+          for (const item of data.items) {
+            await tx.orderItem.update({
+              where: { id: item.id },
+              data: {
+                productId: item.productId,
+                quantity: item.quantity,
+                dueDate: item.dueDate
+                  ? new Date(`${item.dueDate}T00:00:00Z`)
+                  : null,
+                notes: item.notes || null,
+                materials: { deleteMany: {}, create: item.materials },
+              },
+            });
+          }
+          if (thirdParty) {
+            for (const item of outsourcedItems) {
+              await tx.outsourcing.upsert({
+                where: { orderItemId: item.id },
+                update: {
+                  thirdPartyId: thirdParty.id,
+                  supplier: thirdParty.name,
+                },
+                create: {
+                  orderItemId: item.id,
+                  thirdPartyId: thirdParty.id,
+                  supplier: thirdParty.name,
+                },
+              });
+            }
+          }
+          const newValue = {
+            number: data.number,
+            customerId: data.customerId,
+            releaseDate: data.releaseDate,
+            dueDate: data.dueDate,
+            notes: data.notes,
+            items: data.items,
+            thirdPartyId: data.thirdPartyId ?? null,
+          };
+          await tx.auditLog.create({
+            data: {
+              userId,
+              action: 'UPDATE',
+              entity: 'Order',
+              entityId: id,
+              oldValue,
+              newValue,
+            },
+          });
+          return updated;
+        },
+        {
+          isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+          timeout: 15000,
+        },
+      );
+    } catch (error) {
+      if (
+        error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2034'
+      )
+        throw new ConflictException(
+          'A ordem foi atualizada durante a edição. Atualize a página antes de tentar novamente.',
+        );
+      throw error;
+    }
+  }
+
   async changeStatus(
     itemId: string,
     next: OperationalStatus,

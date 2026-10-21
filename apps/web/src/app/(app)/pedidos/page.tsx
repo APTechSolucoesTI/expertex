@@ -35,6 +35,7 @@ import {
   type ComboboxOption,
 } from "@/components/multi-combobox";
 import { OrderItemsSummary } from "@/components/order-items-summary";
+import { OrderEditButton } from "@/components/order-edit-button";
 import { OrderCalendarCards } from "@/components/order-calendar-cards";
 import { PageHeader } from "@/components/page-header";
 import { OrderStatusSummary } from "@/components/order-status";
@@ -450,26 +451,33 @@ function ProductionList({ orders }: { orders: Order[] }) {
     <Card className="gap-0 overflow-hidden py-0 shadow-card">
       <div className="divide-y">
         {orders.map((order) => (
-          <Link
+          <div
             key={order.id}
-            href={`/pedidos/${order.id}`}
-            className="grid gap-3 p-3 transition hover:bg-muted/50 lg:grid-cols-[88px_minmax(170px,1fr)_minmax(230px,1.5fr)_92px_90px] lg:items-center"
+            className="flex items-center gap-2 p-3 transition hover:bg-muted/50"
           >
-            <span className="font-mono text-xs font-bold text-primary">
-              #{order.number}
-            </span>
-            <div className="min-w-0">
-              <p className="truncate text-xs font-semibold">
-                {order.customer.name}
-              </p>
-              <OrderItemsSummary order={order} className="mt-2" />
-            </div>
-            <OrderStatusSummary order={order} />
-            <span className="text-xs tabular">{formatDate(order.dueDate)}</span>
-            <span className="text-right text-xs font-semibold tabular">
-              Qtd. total: {formatNumber(order.totalQuantity, 3)}
-            </span>
-          </Link>
+            <Link
+              href={`/pedidos/${order.id}`}
+              className="grid min-w-0 flex-1 gap-3 lg:grid-cols-[88px_minmax(140px,1fr)_minmax(200px,1.5fr)_92px_90px] lg:items-center"
+            >
+              <span className="font-mono text-xs font-bold text-primary">
+                #{order.number}
+              </span>
+              <div className="min-w-0">
+                <p className="truncate text-xs font-semibold">
+                  {order.customer.name}
+                </p>
+                <OrderItemsSummary order={order} className="mt-2" />
+              </div>
+              <OrderStatusSummary order={order} />
+              <span className="text-xs tabular">
+                {formatDate(order.dueDate)}
+              </span>
+              <span className="text-right text-xs font-semibold tabular">
+                Qtd. total: {formatNumber(order.totalQuantity, 3)}
+              </span>
+            </Link>
+            <OrderEditButton order={order} compact />
+          </div>
         ))}
       </div>
     </Card>

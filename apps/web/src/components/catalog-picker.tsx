@@ -33,6 +33,8 @@ export function CatalogPicker({
   label = labels[resource],
   invalid,
   onBlur,
+  initial,
+  endpoint,
 }: {
   resource: CatalogResource;
   value: string;
@@ -41,6 +43,8 @@ export function CatalogPicker({
   label?: string;
   invalid?: boolean;
   onBlur?: () => void;
+  initial?: CatalogOption | null;
+  endpoint?: string;
 }) {
   const loadOptions: SelectLoader<CatalogOption> = async (
     search,
@@ -53,7 +57,7 @@ export function CatalogPicker({
       pageSize: "30",
     });
     const result = await api<ListResult<CatalogRecord>>(
-      `/${resource}?${params}`,
+      `${endpoint ?? `/${resource}`}?${params}`,
       { signal },
     );
     return {
@@ -71,13 +75,14 @@ export function CatalogPicker({
   return (
     <SearchableSelect
       label={label}
-      queryKey={resource}
+      queryKey={endpoint ?? resource}
       value={value}
       onValueChange={onValueChange}
       loadOptions={loadOptions}
       onSelectOption={onSelectOption}
       invalid={invalid}
       onBlur={onBlur}
+      initial={initial}
       searchPlaceholder={
         resource === "customers"
           ? "Nome, nome fantasia ou código…"

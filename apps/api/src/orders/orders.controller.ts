@@ -12,6 +12,8 @@ import { OperationalStatus } from '@prisma/client';
 import {
   listQuerySchema,
   orderSchema,
+  orderEditSchema,
+  type OrderEditInput,
   operationalStatuses,
   type ListQuery,
 } from '@expertex/shared';
@@ -51,6 +53,18 @@ export class OrdersController {
   ) {
     return this.service.detail(id, user.permissions.includes('orders:bill'));
   }
+  @Get('edit-options/:resource')
+  @RequirePermissions('orders:edit')
+  editOptions(
+    @Param(
+      'resource',
+      new ZodPipe(z.enum(['customers', 'products', 'materials'])),
+    )
+    resource: 'customers' | 'products' | 'materials',
+    @Query(new ZodPipe(listQuerySchema)) query: ListQuery,
+  ) {
+    return this.service.editOptions(resource, query);
+  }
   @Post() @RequirePermissions('orders:create') create(
     @Body(new ZodPipe(orderSchema))
     body: Parameters<OrdersService['create']>[0],
@@ -78,6 +92,15 @@ export class OrdersController {
       user.permissions.includes('orders:edit'),
       body.thirdPartyId,
     );
+  }
+  @Patch(':id')
+  @RequirePermissions('orders:edit')
+  update(
+    @Param('id', new ZodPipe(z.string().uuid())) id: string,
+    @Body(new ZodPipe(orderEditSchema)) body: OrderEditInput,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.update(id, body, user.id);
   }
   @Patch(':id/status')
   @RequirePermissions('orders:change_production')

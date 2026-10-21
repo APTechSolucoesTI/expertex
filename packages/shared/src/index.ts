@@ -162,6 +162,79 @@ export const orderSchema = z
       });
     }
   });
+// Edição operacional: não aceita valores, etapas ou exclusão de itens históricos.
+export const orderEditSchema = z
+  .object({
+    number: z.string().trim().min(1).max(80),
+    customerId: z.string().uuid(),
+    releaseDate: z.iso.date(),
+    dueDate: z.iso.date(),
+    notes: z.string().trim().max(4000),
+    expectedUpdatedAt: z.iso.datetime(),
+    thirdPartyId: z.union([z.string().uuid(), z.literal("")]).optional(),
+    items: z
+      .array(
+        z
+          .object({
+            id: z.string().uuid(),
+            productId: z.string().uuid(),
+            quantity: z
+              .number()
+              .positive()
+              .max(999999999.999)
+              .multipleOf(0.001),
+            dueDate: z.union([z.iso.date(), z.literal("")]),
+            notes: z.string().trim().max(2000),
+            materials: z
+              .array(
+                z
+                  .object({
+                    materialId: z.string().uuid(),
+                    quantity: z
+                      .number()
+                      .positive()
+                      .max(99999999999.999)
+                      .multipleOf(0.001),
+                    unit: z.string().trim().min(1).max(20),
+                  })
+                  .strict(),
+              )
+              .max(200)
+              .refine(
+                (materials) =>
+                  new Set(materials.map((item) => item.materialId)).size ===
+                  materials.length,
+                { message: "Não repita o mesmo material no item." },
+              ),
+          })
+          .strict(),
+      )
+      .min(1)
+      .max(200)
+      .refine(
+        (items) => new Set(items.map((item) => item.id)).size === items.length,
+        { message: "Não repita itens da ordem." },
+      ),
+  })
+  .strict()
+  .superRefine((order, ctx) => {
+    if (order.dueDate < order.releaseDate)
+      ctx.addIssue({
+        code: "custom",
+        path: ["dueDate"],
+        message: "O prazo não pode ser anterior à liberação.",
+      });
+    order.items.forEach((item, index) => {
+      if (item.dueDate && item.dueDate < order.releaseDate)
+        ctx.addIssue({
+          code: "custom",
+          path: ["items", index, "dueDate"],
+          message: "O prazo do item não pode ser anterior à liberação.",
+        });
+    });
+  });
+export type OrderEditInput = z.infer<typeof orderEditSchema>;
+
 export const loginSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
