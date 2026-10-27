@@ -1,6 +1,12 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { OperationalStatus, Prisma, ProductCategory } from '@prisma/client';
-import { getDomainLabel, getProductionOriginLabel } from '@expertex/shared';
+import {
+  getDomainLabel,
+  getProductionOriginLabel,
+  allocateOrderTotal,
+  getItemTotal,
+  getBilledValue,
+} from '@expertex/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   billingStatus,
@@ -8,6 +14,7 @@ import {
   deadlineStatus,
 } from '../common/business-rules';
 import { buildCapacitySeries, productionDay } from './production-capacity';
+import { financialVisibility } from './financial-visibility';
 
 export type DashboardFilters = {
   from?: string;
@@ -28,7 +35,15 @@ export type DashboardFilters = {
 };
 
 const dashboardItemInclude = {
-  order: { include: { customer: true } },
+  order: {
+    include: {
+      customer: true,
+      items: {
+        select: { id: true, quantity: true },
+        orderBy: [{ createdAt: 'asc' as const }, { id: 'asc' as const }],
+      },
+    },
+  },
   product: true,
   materials: { include: { material: true } },
 } satisfies Prisma.OrderItemInclude;
@@ -66,7 +81,7 @@ export class DashboardService {
   async overview(filters: DashboardFilters) {
     const { from, to } = this.range(filters);
     const items = await this.findItems(filters, from, to);
-    const rows = items.map((item) => this.decorateItem(item));
+    const rows = this.decorateItems(items);
     const now = new Date();
     const orderIds = new Set(rows.map((row) => row.orderId));
     const completed = rows.filter((row) => row.status === 'COMPLETED');
@@ -152,8 +167,8 @@ export class DashboardService {
           row.status === 'COMPLETED' && !row.isLate ? row.quantity : 0;
         bucket.late += row.isLate ? row.quantity : 0;
         bucket.orders.add(row.orderId);
-        bucket.productionValue += row.totalValue;
-        bucket.billedValue += row.billedValue;
+        bucket.productionValue += row.referenceValue;
+        bucket.billedValue += row.referenceBilledValue;
       }
 
       byStatus.set(row.status, (byStatus.get(row.status) ?? 0) + row.quantity);
@@ -190,7 +205,7 @@ export class DashboardService {
         delayDays: 0,
       };
       customer.quantity += row.quantity;
-      customer.value += row.totalValue;
+      customer.value += row.referenceValue;
       customer.orders.add(row.orderId);
       if (row.isLate) {
         customer.delayedItems += 1;
@@ -212,8 +227,14 @@ export class DashboardService {
       }
     }
 
-    const productionValue = rows.reduce((sum, row) => sum + row.totalValue, 0);
-    const billedValue = rows.reduce((sum, row) => sum + row.billedValue, 0);
+    const productionValue = rows.reduce(
+      (sum, row) => sum + row.referenceValue,
+      0,
+    );
+    const billedValue = rows.reduce(
+      (sum, row) => sum + row.referenceBilledValue,
+      0,
+    );
     const quantity = rows.reduce((sum, row) => sum + row.quantity, 0);
     const billedQuantity = rows.reduce(
       (sum, row) => sum + row.billedQuantity,
@@ -245,7 +266,7 @@ export class DashboardService {
         label: range.label,
         items: entries.length,
         quantity: entries.reduce((sum, row) => sum + row.quantity, 0),
-        value: entries.reduce((sum, row) => sum + row.totalValue, 0),
+        value: entries.reduce((sum, row) => sum + row.referenceValue, 0),
       };
     });
 
@@ -276,9 +297,12 @@ export class DashboardService {
           : 0,
         averageDelayDays,
         productionValue,
+        unallocatedValue: rows
+          .filter((row) => row.valueScope === 'ORDER_TOTAL')
+          .reduce((sum, row) => sum + row.referenceValue, 0),
         billedValue,
         pendingValue: Math.max(0, productionValue - billedValue),
-        atRiskValue: overdue.reduce((sum, row) => sum + row.totalValue, 0),
+        atRiskValue: overdue.reduce((sum, row) => sum + row.referenceValue, 0),
         averageTicket: orderIds.size ? productionValue / orderIds.size : 0,
         outsourced: rows.filter((row) => row.outsourced).length,
       },
@@ -385,8 +409,7 @@ export class DashboardService {
         })
       : await this.findItems(filters, from, to);
     const search = filters.search?.trim().toLocaleLowerCase('pt-BR');
-    const filtered = items
-      .map((item) => this.decorateItem(item))
+    const filtered = this.decorateItems(items)
       .filter((row) => this.matchesMetric(row, metric))
       .filter((row) => !filters.month || row.month === filters.month)
       .filter(
@@ -419,10 +442,10 @@ export class DashboardService {
           (sum, row) => sum + row.billedQuantity,
           0,
         ),
-        value: filtered.reduce((sum, row) => sum + row.totalValue, 0),
+        value: filtered.reduce((sum, row) => sum + row.referenceValue, 0),
         atRiskValue: filtered
           .filter((row) => row.isOverdue)
-          .reduce((sum, row) => sum + row.totalValue, 0),
+          .reduce((sum, row) => sum + row.referenceValue, 0),
         overdue: filtered.filter((row) => row.isOverdue).length,
       },
     };
@@ -432,12 +455,15 @@ export class DashboardService {
     return this.overview(filters);
   }
 
-  async reportCsv(filters: DashboardFilters) {
-    const result = await this.drilldown('all', {
-      ...filters,
-      page: '1',
-      pageSize: '5000',
-    });
+  async reportCsv(filters: DashboardFilters, canViewFinancial = false) {
+    const result = financialVisibility(
+      await this.drilldown('all', {
+        ...filters,
+        page: '1',
+        pageSize: '5000',
+      }),
+      canViewFinancial,
+    );
     const rows = [
       [
         'OS',
@@ -452,6 +478,8 @@ export class DashboardService {
         'Execução',
         'Dias de atraso',
         'Valor',
+        'Origem do valor',
+        'Valor total do pedido sem distribuição',
       ],
       ...result.items.map((item) => [
         item.orderNumber,
@@ -465,7 +493,11 @@ export class DashboardService {
         `${getDomainLabel(item.status)} / ${getDomainLabel(item.billingStatus)}`,
         getProductionOriginLabel(item.outsourced),
         String(item.delayDays),
-        String(item.totalValue),
+        item.valueScope === 'ORDER_TOTAL' ? '' : String(item.totalValue),
+        item.valueScope === 'ORDER_TOTAL'
+          ? 'Total no pedido, sem preço por produto'
+          : 'Preço do item',
+        item.orderTotalValue === null ? '' : String(item.orderTotalValue),
       ]),
     ];
     return rows
@@ -667,11 +699,45 @@ export class DashboardService {
     });
   }
 
-  private decorateItem(item: DashboardItem) {
+  private decorateItems(items: DashboardItem[]) {
+    const references = new Map<string, Map<string, number>>();
+    return items.map((item) => {
+      let orderValues = references.get(item.orderId);
+      if (item.order.fixedTotal !== null && !orderValues) {
+        const totals = allocateOrderTotal(
+          Number(item.order.fixedTotal),
+          item.order.items.map((row) => Number(row.quantity)),
+        );
+        orderValues = new Map(
+          item.order.items.map((row, index) => [row.id, totals[index]]),
+        );
+        references.set(item.orderId, orderValues);
+      }
+      return this.decorateItem(item, orderValues?.get(item.id));
+    });
+  }
+
+  private decorateItem(item: DashboardItem, orderReference?: number) {
     const due = item.dueDate ?? item.order.dueDate;
     const quantity = finite(item.quantity);
     const billedQuantity = finite(item.billedQuantity);
-    const unitValue = finite(item.unitValue);
+    const unitValue =
+      item.lineTotal === null
+        ? finite(item.unitValue)
+        : item.lineTotal.div(item.quantity).toDecimalPlaces(2).toNumber();
+    const orderTotalOnly = item.order.fixedTotal !== null;
+    const referenceValue =
+      orderReference ??
+      getItemTotal({
+        quantity,
+        unitValue,
+        lineTotal: item.lineTotal === null ? null : finite(item.lineTotal),
+      });
+    const referenceBilledValue = getBilledValue(
+      referenceValue,
+      quantity,
+      billedQuantity,
+    );
     const completedAt = item.productionEnd;
     const isClosed = ['COMPLETED', 'CANCELED'].includes(item.status);
     const reference = completedAt ?? new Date();
@@ -692,8 +758,12 @@ export class DashboardService {
       billedQuantity,
       pendingQuantity: Math.max(0, quantity - billedQuantity),
       unitValue,
-      totalValue: quantity * unitValue,
-      billedValue: billedQuantity * unitValue,
+      valueScope: orderTotalOnly ? ('ORDER_TOTAL' as const) : ('ITEM' as const),
+      orderTotalValue: orderTotalOnly ? finite(item.order.fixedTotal) : null,
+      referenceValue,
+      referenceBilledValue,
+      totalValue: orderTotalOnly ? 0 : referenceValue,
+      billedValue: orderTotalOnly ? 0 : referenceBilledValue,
       releaseDate: item.order.releaseDate.toISOString(),
       dueDate: due.toISOString(),
       completedAt: completedAt?.toISOString() ?? null,

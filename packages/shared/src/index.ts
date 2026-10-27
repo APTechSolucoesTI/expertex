@@ -1,4 +1,10 @@
 import { z } from "zod";
+export {
+  allocateOrderTotal,
+  getItemTotal,
+  getBilledValue,
+  parseCurrencyInput,
+} from "./order-pricing";
 
 export const operationalStatuses = [
   "WAITING",
@@ -116,12 +122,23 @@ export const orderSchema = z
     releaseDate: z.coerce.date(),
     dueDate: z.coerce.date(),
     notes: z.string().trim().max(4000).optional().or(z.literal("")),
+    totalValue: z
+      .number({ error: "Informe um valor total válido." })
+      .nonnegative("Informe um valor positivo ou zero.")
+      .max(999999999999.99)
+      .multipleOf(0.01, "Informe no máximo duas casas decimais.")
+      .optional(),
+    distributeTotal: z.boolean().default(false),
     items: z
       .array(
         z
           .object({
             productId: z.string().uuid(),
-            quantity: z.coerce.number().positive(),
+            quantity: z.coerce
+              .number()
+              .positive()
+              .max(999999999.999)
+              .multipleOf(0.001),
             unitValue: z.coerce.number().nonnegative().default(0),
             dueDate: z.preprocess(
               (value) => (value === "" ? undefined : value),
@@ -148,6 +165,22 @@ export const orderSchema = z
       .min(1),
   })
   .superRefine((order, ctx) => {
+    if (order.distributeTotal && order.totalValue === undefined)
+      ctx.addIssue({
+        code: "custom",
+        path: ["totalValue"],
+        message: "Informe o valor total para distribuir entre os itens.",
+      });
+    if (
+      order.totalValue !== undefined &&
+      order.items.some((item) => item.unitValue !== 0)
+    )
+      ctx.addIssue({
+        code: "custom",
+        path: ["totalValue"],
+        message:
+          "Informe o total do pedido ou os valores unitários dos itens, sem combinar os dois.",
+      });
     const outsourced = order.items.filter((item) => item.outsourced);
     if (
       outsourced.length &&

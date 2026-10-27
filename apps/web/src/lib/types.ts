@@ -10,6 +10,7 @@ export type OrderItem = {
   notes?: string | null;
   quantity: number;
   unitValue: number | null;
+  lineTotal: number | null;
   billedQuantity: number | null;
   status: string;
   boardStage: string;
@@ -73,6 +74,7 @@ export type Order = {
   outsourced: boolean;
   outsourcingStage: "SENT" | "RECEIVED" | "BILLED";
   financialAccess: boolean;
+  pricingMode: "ITEMS" | "ORDER_TOTAL";
   totalValue: number | null;
   totalQuantity: number;
   billedQuantity: number | null;
@@ -86,6 +88,7 @@ export type ListResult<T> = {
   pageSize: number;
 };
 export type DashboardData = {
+  financialAccess?: boolean;
   productionCapacity: ProductionCapacityData | null;
   period: { from: string; to: string; generatedAt: string };
   cards: {
@@ -102,6 +105,7 @@ export type DashboardData = {
     lateRate: number;
     averageDelayDays: number;
     productionValue: number;
+    unallocatedValue: number;
     billedValue: number;
     pendingValue: number;
     atRiskValue: number;
@@ -253,6 +257,8 @@ export type DashboardDrilldownRow = {
   pendingQuantity: number;
   unitValue: number;
   totalValue: number;
+  valueScope: "ITEM" | "ORDER_TOTAL";
+  orderTotalValue: number | null;
   billedValue: number;
   releaseDate: string;
   dueDate: string;
@@ -268,6 +274,7 @@ export type DashboardDrilldownRow = {
 };
 
 export type DashboardDrilldownData = {
+  financialAccess?: boolean;
   items: DashboardDrilldownRow[];
   total: number;
   page: number;

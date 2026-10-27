@@ -1,6 +1,6 @@
 "use client";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -12,8 +12,13 @@ import {
   type UseFormReturn,
 } from "react-hook-form";
 import { toast } from "sonner";
-import { orderSchema } from "@expertex/shared";
-import { api } from "@/lib/api";
+import {
+  orderSchema,
+  allocateOrderTotal,
+  parseCurrencyInput,
+} from "@expertex/shared";
+import { api, formatCurrency, formatNumber } from "@/lib/api";
+import type { User } from "@/lib/types";
 import { CatalogPicker } from "@/components/catalog-picker";
 import { PageHeader } from "@/components/page-header";
 import { ThirdPartyPicker } from "@/components/third-party-picker";
@@ -29,6 +34,8 @@ type OrderForm = {
   releaseDate: string;
   dueDate: string;
   notes: string;
+  totalValue?: number;
+  distributeTotal: boolean;
   items: Array<{
     productId: string;
     quantity: number;
@@ -43,6 +50,12 @@ type OrderForm = {
 export default function NewOrderPage() {
   const router = useRouter();
   const queryClient = useQueryClient();
+  const userQuery = useQuery({
+    queryKey: ["me"],
+    queryFn: () => api<User>("/auth/me"),
+  });
+  const canSetFinancial =
+    userQuery.data?.permissions.includes("orders:bill") ?? false;
   const form = useForm<OrderForm>({
     resolver: zodResolver(orderSchema) as unknown as Resolver<OrderForm>,
     defaultValues: {
@@ -51,6 +64,7 @@ export default function NewOrderPage() {
       releaseDate: new Date().toISOString().slice(0, 10),
       dueDate: "",
       notes: "",
+      distributeTotal: false,
       items: [
         {
           productId: "",
@@ -77,11 +91,29 @@ export default function NewOrderPage() {
     });
   };
   const items = useFieldArray({ control: form.control, name: "items" });
+  const totalValue = form.watch("totalValue");
+  const distributeTotal = form.watch("distributeTotal");
+  const watchedItems = form.watch("items");
+  let preview: number[] | undefined;
+  if (distributeTotal && typeof totalValue === "number") {
+    try {
+      preview = allocateOrderTotal(
+        totalValue,
+        watchedItems.map((item) => item.quantity),
+      );
+    } catch {
+      /* Campos ainda incompletos são tratados pelo formulário. */
+    }
+  }
   const submit = form.handleSubmit(async (values) => {
     try {
       const created = await api<{ id: string }>("/orders", {
         method: "POST",
-        body: JSON.stringify(values),
+        body: JSON.stringify(
+          canSetFinancial
+            ? values
+            : { ...values, totalValue: undefined, distributeTotal: false },
+        ),
       });
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["pcp"] }),
@@ -93,7 +125,9 @@ export default function NewOrderPage() {
         queryClient.invalidateQueries({ queryKey: ["orders"] }),
       ]);
       toast.success("Ordem criada e disponibilizada no PCP.");
-      router.push(`/pedidos/${created.id}`);
+      router.push(
+        `/pedidos/${created.id}${canSetFinancial && userQuery.data?.permissions.includes("pcp:view") ? "?origem=pcp" : ""}`,
+      );
     } catch (error) {
       toast.error(
         error instanceof Error ? error.message : "Falha ao criar ordem.",
@@ -163,6 +197,85 @@ export default function NewOrderPage() {
             </div>
           </CardContent>
         </Card>
+        {canSetFinancial && (
+          <Card className="shadow-card">
+            <CardHeader>
+              <CardTitle className="text-base">Valor do pedido</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-4">
+              <div className="max-w-sm">
+                <Field
+                  label="Valor total do pedido (R$)"
+                  error={form.formState.errors.totalValue?.message}
+                >
+                  <Input
+                    id="order-total"
+                    aria-label="Valor total do pedido (R$)"
+                    aria-invalid={!!form.formState.errors.totalValue}
+                    aria-describedby="order-total-help"
+                    inputMode="decimal"
+                    placeholder="0,00"
+                    {...form.register("totalValue", {
+                      setValueAs: parseCurrencyInput,
+                    })}
+                  />
+                </Field>
+              </div>
+              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
+                <Checkbox
+                  checked={distributeTotal}
+                  onCheckedChange={(checked) =>
+                    form.setValue("distributeTotal", checked === true, {
+                      shouldDirty: true,
+                      shouldValidate: form.formState.isSubmitted,
+                    })
+                  }
+                />
+                Distribuir o valor entre os itens
+              </label>
+              <p
+                id="order-total-help"
+                className="text-sm text-muted-foreground"
+              >
+                {distributeTotal
+                  ? "O total será distribuído proporcionalmente às quantidades. A soma dos itens mantém todos os centavos do valor informado."
+                  : "O valor fica apenas no pedido, sem definir preços para os produtos. Os indicadores gerais consideram as quantidades para o acompanhamento financeiro."}{" "}
+                O preenchimento é opcional.
+              </p>
+              {typeof totalValue === "number" &&
+                Number.isFinite(totalValue) &&
+                totalValue >= 0 && (
+                  <p className="text-sm font-semibold tabular-nums">
+                    Total do pedido: {formatCurrency(totalValue)}
+                  </p>
+                )}
+              {preview && (
+                <div className="rounded-lg border bg-muted/40 p-3">
+                  <p className="mb-2 text-sm font-semibold">
+                    Prévia da distribuição
+                  </p>
+                  <ul className="space-y-2">
+                    {preview.map((value, index) => (
+                      <li
+                        key={items.fields[index]?.id ?? index}
+                        className="flex items-center justify-between gap-3 text-sm"
+                      >
+                        <span>
+                          Item {index + 1} ·{" "}
+                          {formatNumber(watchedItems[index].quantity, 3)}{" "}
+                          unidades
+                        </span>
+                        <span className="font-semibold tabular-nums">
+                          {formatCurrency(value)}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        )}
         <Card className="shadow-card">
           <CardHeader>
             <CardTitle className="text-base">Execução da ordem</CardTitle>

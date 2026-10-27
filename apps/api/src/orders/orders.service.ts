@@ -9,6 +9,7 @@ import { OperationalStatus, Prisma } from '@prisma/client';
 import {
   productionStage,
   orderProductionStage,
+  allocateOrderTotal,
   outsourcingStage,
   type ListQuery,
   type OrderEditInput,
@@ -29,6 +30,8 @@ type OrderInput = {
   releaseDate: Date;
   dueDate: Date;
   notes?: string;
+  totalValue?: number;
+  distributeTotal?: boolean;
   items: Array<{
     productId: string;
     quantity: number;
@@ -304,6 +307,34 @@ export class OrdersService {
     userId?: string,
     canSetFinancialValues = false,
   ) {
+    if (data.totalValue !== undefined && !canSetFinancialValues)
+      throw new ForbiddenException(
+        'Seu perfil não permite definir valores financeiros.',
+      );
+    const lineTotals =
+      data.totalValue !== undefined && data.distributeTotal
+        ? allocateOrderTotal(
+            data.totalValue,
+            data.items.map((item) => item.quantity),
+          )
+        : undefined;
+    const itemUnitValues = data.items.map((item, index) =>
+      lineTotals
+        ? new Prisma.Decimal(lineTotals[index])
+            .div(item.quantity)
+            .toDecimalPlaces(2)
+        : new Prisma.Decimal(
+            data.totalValue !== undefined
+              ? 0
+              : canSetFinancialValues
+                ? item.unitValue
+                : 0,
+          ),
+    );
+    if (itemUnitValues.some((value) => value.gt('999999999999.99')))
+      throw new BadRequestException(
+        'O valor unitário calculado excede o limite. Use o total sem distribuição ou revise as quantidades.',
+      );
     const outsourcedItems = data.items.filter((item) => item.outsourced);
     if (
       outsourcedItems.length &&
@@ -347,13 +378,18 @@ export class OrdersService {
           releaseDate: data.releaseDate,
           dueDate: data.dueDate,
           notes: data.notes || null,
+          fixedTotal:
+            data.totalValue !== undefined && !data.distributeTotal
+              ? data.totalValue
+              : null,
           createdById: userId,
           updatedById: userId,
           items: {
-            create: data.items.map((item) => ({
+            create: data.items.map((item, index) => ({
               productId: item.productId,
               quantity: item.quantity,
-              unitValue: canSetFinancialValues ? item.unitValue : 0,
+              unitValue: itemUnitValues[index],
+              lineTotal: lineTotals?.[index] ?? null,
               dueDate: item.dueDate ?? data.dueDate,
               outsourced: item.outsourced,
               ...(item.outsourced && item.thirdPartyId
@@ -395,7 +431,11 @@ export class OrdersService {
           action: 'CREATE',
           entity: 'Order',
           entityId: created.id,
-          newValue: { number: created.number },
+          newValue: {
+            number: created.number,
+            totalValue: data.totalValue,
+            distributeTotal: data.distributeTotal ?? false,
+          },
         },
       });
       return created.id;
@@ -688,7 +728,11 @@ export class OrdersService {
           newValue: { status: next, note },
         },
       });
-      return updated;
+      return {
+        id: updated.id,
+        orderId: updated.orderId,
+        status: updated.status,
+      };
     });
   }
   async changeOrderStatus(
@@ -986,12 +1030,21 @@ export class OrdersService {
   async updateFinancial(itemId: string, unitValue: number, userId?: string) {
     const item = await this.prisma.orderItem.findUnique({
       where: { id: itemId },
-      select: { id: true, unitValue: true },
+      select: {
+        id: true,
+        unitValue: true,
+        lineTotal: true,
+        order: { select: { fixedTotal: true } },
+      },
     });
     if (!item) throw new NotFoundException('Item não encontrado.');
+    if (item.order.fixedTotal !== null)
+      throw new BadRequestException(
+        'O valor está definido no pedido, sem distribuição entre os itens.',
+      );
     const updated = await this.prisma.orderItem.update({
       where: { id: itemId },
-      data: { unitValue },
+      data: { unitValue, lineTotal: null },
     });
     await this.prisma.auditLog.create({
       data: {
@@ -999,7 +1052,10 @@ export class OrdersService {
         action: 'UPDATE_FINANCIAL',
         entity: 'OrderItem',
         entityId: itemId,
-        oldValue: { unitValue: Number(item.unitValue) },
+        oldValue: {
+          unitValue: Number(item.unitValue),
+          lineTotal: item.lineTotal === null ? null : Number(item.lineTotal),
+        },
         newValue: { unitValue },
       },
     });
@@ -1072,7 +1128,11 @@ export class OrdersService {
         ...item,
         dueDate: item.dueDate ?? order.dueDate,
         quantity: Number(item.quantity),
-        unitValue: Number(item.unitValue),
+        unitValue:
+          item.lineTotal === null
+            ? Number(item.unitValue)
+            : item.lineTotal.div(item.quantity).toDecimalPlaces(2).toNumber(),
+        lineTotal: item.lineTotal === null ? null : Number(item.lineTotal),
         billedQuantity: Number(item.billedQuantity),
         deadlineStatus:
           item.status === 'CANCELED'
@@ -1106,10 +1166,16 @@ export class OrdersService {
         })),
       };
     });
-    const totalValue = items.reduce(
-      (sum, item) => sum + item.quantity * item.unitValue,
-      0,
-    );
+    const totalValue =
+      order.fixedTotal ??
+      items.reduce(
+        (sum, item) =>
+          sum.plus(
+            item.lineTotal ??
+              new Prisma.Decimal(item.quantity).mul(item.unitValue),
+          ),
+        new Prisma.Decimal(0),
+      );
     const billedQuantity = items.reduce(
       (sum, item) => sum + item.billedQuantity,
       0,
@@ -1117,6 +1183,11 @@ export class OrdersService {
     return {
       ...order,
       financialAccess: canViewFinancial,
+      pricingMode: order.fixedTotal === null ? 'ITEMS' : 'ORDER_TOTAL',
+      fixedTotal:
+        canViewFinancial && order.fixedTotal !== null
+          ? Number(order.fixedTotal)
+          : null,
       outsourced: items.some((item) => item.outsourced),
       outsourcingStage: outsourcingStage(items),
       boardStage:
@@ -1127,7 +1198,7 @@ export class OrdersService {
           ? 'BILLED'
           : orderProductionStage(items),
       operationalStatus: aggregateOrderStatus(items.map((item) => item.status)),
-      totalValue: canViewFinancial ? totalValue : null,
+      totalValue: canViewFinancial ? Number(totalValue) : null,
       totalQuantity: items.reduce((sum, item) => sum + item.quantity, 0),
       billedQuantity: canViewFinancial ? billedQuantity : null,
       items: items.map((item) =>
@@ -1136,6 +1207,7 @@ export class OrdersService {
           : {
               ...item,
               unitValue: null,
+              lineTotal: null,
               billedQuantity: null,
               billingStatus: null,
               billingEntries: [],

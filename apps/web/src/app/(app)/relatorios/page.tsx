@@ -219,6 +219,14 @@ export default function ReportsPage() {
       ) : (
         query.data && (
           <Tabs defaultValue="production">
+            {query.data.cards.unallocatedValue > 0 && (
+              <p className="mb-3 rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
+                {formatCurrency(query.data.cards.unallocatedValue)} vêm de
+                pedidos com valor total sem distribuição. Os indicadores gerais
+                são proporcionais às quantidades; esses valores não definem
+                preços por produto.
+              </p>
+            )}
             <TabsList className="mb-4 h-auto w-full justify-start overflow-x-auto">
               <TabsTrigger value="production">Produção</TabsTrigger>
               <TabsTrigger value="delays">Atrasos e prazos</TabsTrigger>

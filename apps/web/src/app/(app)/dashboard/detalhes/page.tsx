@@ -132,6 +132,8 @@ const exportColumns = [
   "Terceirizado",
   "Valor unitário",
   "Valor total",
+  "Origem do valor",
+  "Total do pedido sem distribuição",
 ];
 
 function rowToExport(row: DashboardDrilldownRow) {
@@ -149,8 +151,10 @@ function rowToExport(row: DashboardDrilldownRow) {
     getDomainLabel(row.deadlineStatus),
     row.delayDays,
     getProductionOriginLabel(row.outsourced),
-    row.unitValue,
-    row.totalValue,
+    row.valueScope === "ORDER_TOTAL" ? "" : row.unitValue,
+    row.valueScope === "ORDER_TOTAL" ? "" : row.totalValue,
+    row.valueScope === "ORDER_TOTAL" ? "Total no pedido" : "Preço do item",
+    row.orderTotalValue ?? "",
   ];
 }
 
@@ -368,9 +372,11 @@ function DashboardDetailsContent() {
       {
         accessorKey: "totalValue",
         header: "Valor",
-        cell: ({ getValue }) => (
+        cell: ({ getValue, row }) => (
           <div className="text-right font-semibold tabular">
-            {formatCurrency(Number(getValue()))}
+            {row.original.valueScope === "ORDER_TOTAL"
+              ? "Valor no pedido"
+              : formatCurrency(Number(getValue()))}
           </div>
         ),
       },
@@ -475,7 +481,9 @@ function DashboardDetailsContent() {
             formatDate(row.dueDate),
             getDomainLabel(row.status),
             row.delayDays ? `${row.delayDays} dias` : "—",
-            formatCurrency(row.totalValue),
+            row.valueScope === "ORDER_TOTAL"
+              ? "Valor no pedido"
+              : formatCurrency(row.totalValue),
           ]),
         );
         report.save(`${filename}.pdf`);

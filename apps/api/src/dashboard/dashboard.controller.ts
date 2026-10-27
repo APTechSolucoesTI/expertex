@@ -1,6 +1,9 @@
 import { Controller, Get, Header, Query } from '@nestjs/common';
 import { RequirePermissions } from '../auth/permissions.decorator';
 import { DashboardService, type DashboardFilters } from './dashboard.service';
+import { CurrentUser } from '../auth/current-user.decorator';
+import type { AuthUser } from '../auth/auth.types';
+import { financialVisibility } from './financial-visibility';
 @Controller()
 export class DashboardController {
   constructor(private readonly service: DashboardService) {}
@@ -9,21 +12,37 @@ export class DashboardController {
   filterOptions() {
     return this.service.filterOptions();
   }
-  @Get('dashboard/overview') @RequirePermissions('dashboard:view') overview(
+  @Get('dashboard/overview')
+  @RequirePermissions('dashboard:view')
+  async overview(
     @Query() filters: DashboardFilters,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.service.overview(filters);
+    return financialVisibility(
+      await this.service.overview(filters),
+      user.permissions.includes('orders:bill'),
+    );
   }
-  @Get('dashboard/drilldown') @RequirePermissions('dashboard:view') drilldown(
+  @Get('dashboard/drilldown')
+  @RequirePermissions('dashboard:view')
+  async drilldown(
     @Query('metric') metric: string,
     @Query() filters: DashboardFilters,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.service.drilldown(metric, filters);
+    return financialVisibility(
+      await this.service.drilldown(metric, filters),
+      user.permissions.includes('orders:bill'),
+    );
   }
-  @Get('reports') @RequirePermissions('reports:view') reports(
+  @Get('reports') @RequirePermissions('reports:view') async reports(
     @Query() filters: DashboardFilters,
+    @CurrentUser() user: AuthUser,
   ) {
-    return this.service.report(filters);
+    return financialVisibility(
+      await this.service.report(filters),
+      user.permissions.includes('orders:bill'),
+    );
   }
   @Get('reports/export.csv')
   @RequirePermissions('reports:export')
@@ -32,7 +51,10 @@ export class DashboardController {
     'Content-Disposition',
     'attachment; filename="relatorio-expertex.csv"',
   )
-  exportCsv(@Query() filters: DashboardFilters) {
-    return this.service.reportCsv(filters);
+  exportCsv(@Query() filters: DashboardFilters, @CurrentUser() user: AuthUser) {
+    return this.service.reportCsv(
+      filters,
+      user.permissions.includes('orders:bill'),
+    );
   }
 }

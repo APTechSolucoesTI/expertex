@@ -19,6 +19,7 @@ import {
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
 import { useState } from "react";
+import { getItemTotal } from "@expertex/shared";
 import { toast } from "sonner";
 import { api, formatCurrency, formatDate, formatNumber } from "@/lib/api";
 import { invalidateOrderViews } from "@/lib/order-views";
@@ -293,6 +294,13 @@ export default function OrderDetailPage() {
           </>
         )}
       </div>
+      {canViewFinancial && (
+        <p className="mb-4 rounded-lg border bg-muted/40 p-3 text-sm text-muted-foreground">
+          {order.pricingMode === "ORDER_TOTAL"
+            ? "Valor total definido no pedido, sem distribuição de preços entre os produtos."
+            : "Valor do pedido composto pelos valores dos itens. Os totais distribuídos preservam todos os centavos."}
+        </p>
+      )}
       <Tabs defaultValue="summary">
         <TabsList className="mb-5 h-auto w-full justify-start overflow-x-auto rounded-lg border bg-card p-1">
           <TabsTrigger value="summary">Resumo</TabsTrigger>
@@ -322,6 +330,7 @@ export default function OrderDetailPage() {
                     }
                     canChangeProduction={canChangeProduction}
                     canViewFinancial={canViewFinancial}
+                    itemPricingEnabled={order.pricingMode !== "ORDER_TOTAL"}
                     onBill={() => {
                       setBilling(item);
                       setQuantity(
@@ -402,7 +411,8 @@ export default function OrderDetailPage() {
                   <span className="text-sm tabular">
                     {formatNumber(item.quantity, 1)} itens
                     {canViewFinancial &&
-                      ` × ${formatCurrency(item.unitValue ?? 0)}`}
+                      order.pricingMode !== "ORDER_TOTAL" &&
+                      ` · valor do item ${formatCurrency(getItemTotal(item))}`}
                   </span>
                   <StatusBadge status={item.status} />
                 </div>
@@ -458,6 +468,7 @@ export default function OrderDetailPage() {
                 onStatus={(status) => statusMutation.mutate({ item, status })}
                 canChangeProduction={canChangeProduction}
                 canViewFinancial={canViewFinancial}
+                itemPricingEnabled={order.pricingMode !== "ORDER_TOTAL"}
                 onBill={() => {
                   setBilling(item);
                   setQuantity(
@@ -812,6 +823,7 @@ function ItemCard({
   onFinancial,
   canChangeProduction,
   canViewFinancial,
+  itemPricingEnabled = true,
 }: {
   item: OrderItem;
   pending: boolean;
@@ -820,6 +832,7 @@ function ItemCard({
   onFinancial: () => void;
   canChangeProduction: boolean;
   canViewFinancial: boolean;
+  itemPricingEnabled?: boolean;
 }) {
   const action =
     item.status === "WAITING"
@@ -847,6 +860,11 @@ function ItemCard({
         </div>
         <ItemStatusSummary item={item} />
       </div>
+      {canViewFinancial && itemPricingEnabled && (
+        <p className="mt-2 text-sm font-semibold tabular-nums">
+          Valor do item: {formatCurrency(getItemTotal(item))}
+        </p>
+      )}
       {item.outsourced && (
         <p className="mt-3 text-xs text-muted-foreground">
           Terceiro:{" "}
@@ -873,10 +891,12 @@ function ItemCard({
         )}
         {canViewFinancial && (
           <>
-            <Button size="sm" variant="outline" onClick={onFinancial}>
-              <PencilLine className="size-4" />
-              Definir valor
-            </Button>
+            {itemPricingEnabled && (
+              <Button size="sm" variant="outline" onClick={onFinancial}>
+                <PencilLine className="size-4" />
+                Definir valor
+              </Button>
+            )}
             <Button
               size="sm"
               variant="outline"

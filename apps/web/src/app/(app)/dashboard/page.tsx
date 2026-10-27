@@ -436,7 +436,22 @@ export default function DashboardPage() {
           action={{ label: "Tentar novamente", onClick: () => query.refetch() }}
         />
       ) : query.data ? (
-        <DashboardContent data={query.data} detailsHref={detailsHref} />
+        <>
+          {query.data.financialAccess === false && (
+            <p className="mb-4 text-sm text-muted-foreground">
+              Valores financeiros restritos ao seu perfil.
+            </p>
+          )}
+          {query.data.cards.unallocatedValue > 0 && (
+            <p className="mb-4 rounded-lg border bg-card p-3 text-sm text-muted-foreground">
+              {formatCurrency(query.data.cards.unallocatedValue)} dos
+              indicadores gerais vêm de pedidos sem distribuição. O
+              acompanhamento financeiro é proporcional às quantidades; esses
+              valores não definem preços por produto.
+            </p>
+          )}
+          <DashboardContent data={query.data} detailsHref={detailsHref} />
+        </>
       ) : null}
     </>
   );
@@ -1232,7 +1247,9 @@ function AttentionCard({
                 {row.delayDays} dias
               </p>
               <p className="text-[10px] text-muted-foreground">
-                {formatCurrency(row.totalValue)}
+                {row.valueScope === "ORDER_TOTAL"
+                  ? "Valor no pedido"
+                  : formatCurrency(row.totalValue)}
               </p>
             </div>
           </Link>

@@ -1,6 +1,7 @@
 import { getDomainLabel, getProductionOriginLabel } from "@expertex/shared";
 import { formatCurrency, formatDate, formatNumber } from "@/lib/api";
 import type { Order } from "@/lib/types";
+import { getItemTotal } from "@expertex/shared";
 import { createExpertexPdf } from "@/lib/pdf-report";
 
 type OrderPdfOptions = {
@@ -93,8 +94,12 @@ export async function generateOrderPdf(order: Order, options: OrderPdfOptions) {
       order.items.map((item) => [
         item.product.sku,
         item.product.description,
-        formatCurrency(item.unitValue ?? 0),
-        formatCurrency(item.quantity * (item.unitValue ?? 0)),
+        order.pricingMode === "ORDER_TOTAL"
+          ? "Sem distribuição"
+          : formatCurrency(item.unitValue ?? 0),
+        order.pricingMode === "ORDER_TOTAL"
+          ? "—"
+          : formatCurrency(getItemTotal(item)),
       ]),
     );
   }
