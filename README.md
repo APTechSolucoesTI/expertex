@@ -14,7 +14,7 @@ Campos de seleção usam `SearchableSelect` (pesquisa, teclado, carregamento, va
 
 ## Execução com Docker
 
-No cadastro da OP, perfis com `orders:bill` podem informar o valor total e escolher **Distribuir o valor entre os itens**. Desmarcada, a opção mantém um total único no pedido; marcada, distribui por quantidade com totais exatos em centavos. Os indicadores gerais usam a referência proporcional às quantidades, enquanto pedidos sem distribuição não definem preços por produto. Valores anteriores continuam calculados pelos preços unitários. A migration `202610270001_order_creation_totals` acrescenta somente campos opcionais e constraints, sem regravar pedidos existentes.
+No cadastro da OP, perfis com `orders:bill` podem preencher **Valor para distribuir (R$)** e clicar em **Distribuir** para repartir o valor proporcionalmente às quantidades, com centavos exatos. Cada **Valor do item (R$)** pode ser ajustado manualmente; o **Total do pedido** acompanha a soma dos itens. O servidor rejeita totais divergentes e valores inválidos. Os valores dos itens alimentam faturamento e relatórios por produto. Pedidos antigos mantêm sua forma de cálculo. A migration `202610270001_order_creation_totals` acrescenta somente campos opcionais e constraints, sem regravar pedidos existentes.
 
 1. Copie `.env.example` para `.env`.
 2. Defina `JWT_SECRET`, `JWT_REFRESH_SECRET` e `ADMIN_PASSWORD` com valores fortes.

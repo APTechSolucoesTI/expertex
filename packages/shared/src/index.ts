@@ -1,9 +1,11 @@
 import { z } from "zod";
+import { sumOrderItemTotals } from "./order-pricing";
 export {
   allocateOrderTotal,
   getItemTotal,
   getBilledValue,
   parseCurrencyInput,
+  sumOrderItemTotals,
 } from "./order-pricing";
 
 export const operationalStatuses = [
@@ -140,6 +142,12 @@ export const orderSchema = z
               .max(999999999.999)
               .multipleOf(0.001),
             unitValue: z.coerce.number().nonnegative().default(0),
+            lineTotal: z
+              .number({ error: "Informe um valor válido para o item." })
+              .nonnegative("O valor do item não pode ser negativo.")
+              .max(999999999999.99)
+              .multipleOf(0.01, "Informe no máximo duas casas decimais.")
+              .optional(),
             dueDate: z.preprocess(
               (value) => (value === "" ? undefined : value),
               z.coerce.date().optional(),
@@ -165,6 +173,39 @@ export const orderSchema = z
       .min(1),
   })
   .superRefine((order, ctx) => {
+    if (order.items.some((item) => item.lineTotal !== undefined)) {
+      order.items.forEach((item, index) => {
+        if (item.lineTotal === undefined)
+          ctx.addIssue({
+            code: "custom",
+            path: ["items", index, "lineTotal"],
+            message: "Informe o valor deste item.",
+          });
+      });
+      if (order.items.every((item) => item.lineTotal !== undefined)) {
+        try {
+          const sum = sumOrderItemTotals(
+            order.items.map((item) => item.lineTotal!),
+          );
+          if (order.totalValue !== undefined && sum !== order.totalValue)
+            ctx.addIssue({
+              code: "custom",
+              path: ["totalValue"],
+              message:
+                "O total do pedido deve ser igual à soma dos valores dos itens.",
+            });
+        } catch (error) {
+          ctx.addIssue({
+            code: "custom",
+            path: ["totalValue"],
+            message:
+              error instanceof Error
+                ? error.message
+                : "Revise os valores dos itens.",
+          });
+        }
+      }
+    }
     if (order.distributeTotal && order.totalValue === undefined)
       ctx.addIssue({
         code: "custom",

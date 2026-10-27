@@ -3,6 +3,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Loader2, Plus, Save, Trash2 } from "lucide-react";
 import Link from "next/link";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Controller,
@@ -16,8 +17,9 @@ import {
   orderSchema,
   allocateOrderTotal,
   parseCurrencyInput,
+  sumOrderItemTotals,
 } from "@expertex/shared";
-import { api, formatCurrency, formatNumber } from "@/lib/api";
+import { api, formatCurrency } from "@/lib/api";
 import type { User } from "@/lib/types";
 import { CatalogPicker } from "@/components/catalog-picker";
 import { PageHeader } from "@/components/page-header";
@@ -35,11 +37,11 @@ type OrderForm = {
   dueDate: string;
   notes: string;
   totalValue?: number;
-  distributeTotal: boolean;
   items: Array<{
     productId: string;
     quantity: number;
     unitValue: number;
+    lineTotal: number;
     dueDate?: string;
     outsourced: boolean;
     thirdPartyId?: string;
@@ -64,12 +66,12 @@ export default function NewOrderPage() {
       releaseDate: new Date().toISOString().slice(0, 10),
       dueDate: "",
       notes: "",
-      distributeTotal: false,
       items: [
         {
           productId: "",
           quantity: 1,
           unitValue: 0,
+          lineTotal: 0,
           outsourced: false,
           thirdPartyId: "",
           notes: "",
@@ -91,28 +93,72 @@ export default function NewOrderPage() {
     });
   };
   const items = useFieldArray({ control: form.control, name: "items" });
-  const totalValue = form.watch("totalValue");
-  const distributeTotal = form.watch("distributeTotal");
+  const [distributionInput, setDistributionInput] = useState("");
+  const [distributionPending, setDistributionPending] = useState(false);
+  const [distributionError, setDistributionError] = useState("");
   const watchedItems = form.watch("items");
-  let preview: number[] | undefined;
-  if (distributeTotal && typeof totalValue === "number") {
-    try {
-      preview = allocateOrderTotal(
-        totalValue,
-        watchedItems.map((item) => item.quantity),
-      );
-    } catch {
-      /* Campos ainda incompletos são tratados pelo formulário. */
-    }
+  let totalValue: number | undefined;
+  try {
+    totalValue = sumOrderItemTotals(
+      watchedItems.map((item) => item.lineTotal ?? 0),
+    );
+  } catch {
+    /* A validação de cada campo informa o erro ao salvar. */
   }
+  const distribute = () => {
+    try {
+      const amount = parseCurrencyInput(distributionInput);
+      if (amount === undefined)
+        throw new Error("Informe o valor para distribuir.");
+      const values = allocateOrderTotal(
+        amount,
+        form.getValues("items").map((item) => item.quantity),
+      );
+      values.forEach((value, index) =>
+        form.setValue(`items.${index}.lineTotal`, value, {
+          shouldDirty: true,
+          shouldValidate: form.formState.isSubmitted,
+        }),
+      );
+      setDistributionError("");
+      setDistributionPending(false);
+      toast.success("Valor distribuído entre os itens.");
+    } catch (error) {
+      setDistributionError(
+        error instanceof Error
+          ? error.message
+          : "Revise o valor e as quantidades antes de distribuir.",
+      );
+    }
+  };
   const submit = form.handleSubmit(async (values) => {
     try {
+      const sum = sumOrderItemTotals(
+        values.items.map((item) => item.lineTotal ?? 0),
+      );
+      if (
+        canSetFinancial &&
+        distributionPending &&
+        parseCurrencyInput(distributionInput) !== sum
+      ) {
+        setDistributionError(
+          "O valor informado ainda não corresponde à soma dos itens. Clique em Distribuir ou limpe o campo para usar os valores dos itens.",
+        );
+        return;
+      }
       const created = await api<{ id: string }>("/orders", {
         method: "POST",
         body: JSON.stringify(
           canSetFinancial
-            ? values
-            : { ...values, totalValue: undefined, distributeTotal: false },
+            ? { ...values, totalValue: sum }
+            : {
+                ...values,
+                totalValue: undefined,
+                items: values.items.map((item) => ({
+                  ...item,
+                  lineTotal: undefined,
+                })),
+              },
         ),
       });
       await Promise.all([
@@ -200,78 +246,50 @@ export default function NewOrderPage() {
         {canSetFinancial && (
           <Card className="shadow-card">
             <CardHeader>
-              <CardTitle className="text-base">Valor do pedido</CardTitle>
+              <CardTitle className="text-base">
+                Distribuir valor do pedido
+              </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="max-w-sm">
-                <Field
-                  label="Valor total do pedido (R$)"
-                  error={form.formState.errors.totalValue?.message}
-                >
+            <CardContent className="space-y-2">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+                <div className="w-full space-y-2 sm:max-w-sm">
+                  <Label htmlFor="distribution-amount">
+                    Valor para distribuir (R$)
+                  </Label>
                   <Input
-                    id="order-total"
-                    aria-label="Valor total do pedido (R$)"
-                    aria-invalid={!!form.formState.errors.totalValue}
-                    aria-describedby="order-total-help"
+                    id="distribution-amount"
                     inputMode="decimal"
                     placeholder="0,00"
-                    {...form.register("totalValue", {
-                      setValueAs: parseCurrencyInput,
-                    })}
+                    value={distributionInput}
+                    aria-invalid={!!distributionError}
+                    aria-describedby="distribution-help distribution-error"
+                    onChange={(event) => {
+                      setDistributionInput(event.target.value);
+                      setDistributionPending(!!event.target.value.trim());
+                      setDistributionError("");
+                    }}
                   />
-                </Field>
+                </div>
+                <Button type="button" variant="outline" onClick={distribute}>
+                  Distribuir
+                </Button>
               </div>
-              <label className="flex min-h-11 cursor-pointer items-center gap-2 text-sm">
-                <Checkbox
-                  checked={distributeTotal}
-                  onCheckedChange={(checked) =>
-                    form.setValue("distributeTotal", checked === true, {
-                      shouldDirty: true,
-                      shouldValidate: form.formState.isSubmitted,
-                    })
-                  }
-                />
-                Distribuir o valor entre os itens
-              </label>
               <p
-                id="order-total-help"
+                id="distribution-help"
                 className="text-sm text-muted-foreground"
               >
-                {distributeTotal
-                  ? "O total será distribuído proporcionalmente às quantidades. A soma dos itens mantém todos os centavos do valor informado."
-                  : "O valor fica apenas no pedido, sem definir preços para os produtos. Os indicadores gerais consideram as quantidades para o acompanhamento financeiro."}{" "}
-                O preenchimento é opcional.
+                Distribui proporcionalmente às quantidades e preenche os valores
+                abaixo. Você pode ajustá-los em cada item. Distribuir novamente
+                substitui os valores dos itens.
               </p>
-              {typeof totalValue === "number" &&
-                Number.isFinite(totalValue) &&
-                totalValue >= 0 && (
-                  <p className="text-sm font-semibold tabular-nums">
-                    Total do pedido: {formatCurrency(totalValue)}
-                  </p>
-                )}
-              {preview && (
-                <div className="rounded-lg border bg-muted/40 p-3">
-                  <p className="mb-2 text-sm font-semibold">
-                    Prévia da distribuição
-                  </p>
-                  <ul className="space-y-2">
-                    {preview.map((value, index) => (
-                      <li
-                        key={items.fields[index]?.id ?? index}
-                        className="flex items-center justify-between gap-3 text-sm"
-                      >
-                        <span>
-                          Item {index + 1} ·{" "}
-                          {formatNumber(watchedItems[index].quantity, 3)}{" "}
-                          unidades
-                        </span>
-                        <span className="font-semibold tabular-nums">
-                          {formatCurrency(value)}
-                        </span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
+              {distributionError && (
+                <p
+                  id="distribution-error"
+                  role="alert"
+                  className="text-sm text-destructive"
+                >
+                  {distributionError}
+                </p>
               )}
             </CardContent>
           </Card>
@@ -322,6 +340,7 @@ export default function NewOrderPage() {
                 productId: "",
                 quantity: 1,
                 unitValue: 0,
+                lineTotal: 0,
                 outsourced,
                 thirdPartyId,
                 notes: "",
@@ -340,9 +359,28 @@ export default function NewOrderPage() {
             form={form}
             remove={() => items.remove(index)}
             canRemove={items.fields.length > 1}
+            canSetFinancial={canSetFinancial}
           />
         ))}
-        <div className="sticky bottom-4 flex justify-end rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur">
+        <div className="sticky bottom-4 flex flex-wrap items-center justify-between gap-3 rounded-lg border bg-card/95 p-3 shadow-lg backdrop-blur">
+          {canSetFinancial && (
+            <div role="status">
+              <p className="text-sm font-semibold tabular-nums">
+                Total do pedido:{" "}
+                {totalValue === undefined
+                  ? "Revise os valores dos itens"
+                  : formatCurrency(totalValue)}
+              </p>
+              <p className="text-xs text-muted-foreground">
+                Soma dos valores dos itens.
+              </p>
+              {form.formState.errors.totalValue?.message && (
+                <p className="text-xs text-destructive">
+                  {form.formState.errors.totalValue.message}
+                </p>
+              )}
+            </div>
+          )}
           <Button type="submit" disabled={form.formState.isSubmitting}>
             {form.formState.isSubmitting ? (
               <>
@@ -366,11 +404,13 @@ function OrderItemForm({
   form,
   remove,
   canRemove,
+  canSetFinancial,
 }: {
   index: number;
   form: UseFormReturn<OrderForm>;
   remove: () => void;
   canRemove: boolean;
+  canSetFinancial: boolean;
 }) {
   const links = useFieldArray({
     control: form.control,
@@ -426,6 +466,25 @@ function OrderItemForm({
           <Field label="Prazo específico">
             <Input type="date" {...form.register(`items.${index}.dueDate`)} />
           </Field>
+          {canSetFinancial && (
+            <Field
+              label="Valor do item (R$)"
+              error={form.formState.errors.items?.[index]?.lineTotal?.message}
+            >
+              <Input
+                aria-label={`Valor do item ${index + 1} (R$)`}
+                inputMode="decimal"
+                placeholder="0,00"
+                aria-invalid={!!form.formState.errors.items?.[index]?.lineTotal}
+                {...form.register(`items.${index}.lineTotal`, {
+                  setValueAs: (value) => parseCurrencyInput(value) ?? 0,
+                })}
+              />
+              <p className="text-xs text-muted-foreground">
+                Valor total deste item, considerando a quantidade.
+              </p>
+            </Field>
+          )}
         </div>
         <Field label="Observação do item">
           <Input {...form.register(`items.${index}.notes`)} />

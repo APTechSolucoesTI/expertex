@@ -1,6 +1,31 @@
 import * as shared from '@expertex/shared';
 
 describe('valor total da ordem', () => {
+  it('aceita valores por item e rejeita total divergente ou valor faltante', () => {
+    const id = '123e4567-e89b-42d3-a456-426614174000';
+    const order = {
+      number: 'MANUAL',
+      customerId: id,
+      releaseDate: '2026-10-27',
+      dueDate: '2026-10-30',
+      totalValue: 100.01,
+      items: [
+        { productId: id, quantity: 3, lineTotal: 75.01 },
+        { productId: id, quantity: 1, lineTotal: 25 },
+      ],
+    };
+    const parsed = shared.orderSchema.parse(order);
+    expect(parsed.items[0]).toMatchObject({ lineTotal: 75.01 });
+    expect(
+      shared.orderSchema.safeParse({ ...order, totalValue: 100 }).success,
+    ).toBe(false);
+    expect(
+      shared.orderSchema.safeParse({
+        ...order,
+        items: [order.items[0], { productId: id, quantity: 1 }],
+      }).success,
+    ).toBe(false);
+  });
   const id = '123e4567-e89b-42d3-a456-426614174000';
   const input = {
     number: 'TOTAL-QA',

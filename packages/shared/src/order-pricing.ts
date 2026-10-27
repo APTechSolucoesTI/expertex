@@ -1,3 +1,22 @@
+/** Soma os valores dos itens em centavos, sem acumular erros de ponto flutuante. */
+export function sumOrderItemTotals(values: number[]): number {
+  let cents = BigInt(0);
+  for (const value of values) {
+    if (
+      !Number.isFinite(value) ||
+      value < 0 ||
+      Number(value.toFixed(2)) !== value
+    )
+      throw new Error(
+        "Informe valores válidos nos itens, com até duas casas decimais.",
+      );
+    cents += BigInt(value.toFixed(2).replace(".", ""));
+  }
+  if (cents > BigInt("99999999999999"))
+    throw new Error("A soma dos itens excede o valor total permitido.");
+  return Number(cents) / 100;
+}
+
 /** Distribuição em centavos, proporcional à quantidade, com desempate pela ordem dos itens. */
 export function allocateOrderTotal(
   total: number,

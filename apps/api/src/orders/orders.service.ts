@@ -10,6 +10,7 @@ import {
   productionStage,
   orderProductionStage,
   allocateOrderTotal,
+  sumOrderItemTotals,
   outsourcingStage,
   type ListQuery,
   type OrderEditInput,
@@ -36,6 +37,7 @@ type OrderInput = {
     productId: string;
     quantity: number;
     unitValue: number;
+    lineTotal?: number;
     dueDate?: Date;
     outsourced: boolean;
     thirdPartyId?: string;
@@ -307,17 +309,40 @@ export class OrdersService {
     userId?: string,
     canSetFinancialValues = false,
   ) {
-    if (data.totalValue !== undefined && !canSetFinancialValues)
+    const hasItemTotals = data.items.some(
+      (item) => item.lineTotal !== undefined,
+    );
+    if (
+      (data.totalValue !== undefined || hasItemTotals) &&
+      !canSetFinancialValues
+    )
       throw new ForbiddenException(
         'Seu perfil não permite definir valores financeiros.',
       );
+    if (
+      hasItemTotals &&
+      data.items.some((item) => item.lineTotal === undefined)
+    )
+      throw new BadRequestException('Informe o valor de todos os itens.');
+    const explicitTotals = hasItemTotals
+      ? data.items.map((item) => item.lineTotal!)
+      : undefined;
+    if (
+      explicitTotals &&
+      data.totalValue !== undefined &&
+      sumOrderItemTotals(explicitTotals) !== data.totalValue
+    )
+      throw new BadRequestException(
+        'O total do pedido deve ser igual à soma dos valores dos itens.',
+      );
     const lineTotals =
-      data.totalValue !== undefined && data.distributeTotal
+      explicitTotals ??
+      (data.totalValue !== undefined
         ? allocateOrderTotal(
             data.totalValue,
             data.items.map((item) => item.quantity),
           )
-        : undefined;
+        : undefined);
     const itemUnitValues = data.items.map((item, index) =>
       lineTotals
         ? new Prisma.Decimal(lineTotals[index])
@@ -333,7 +358,7 @@ export class OrdersService {
     );
     if (itemUnitValues.some((value) => value.gt('999999999999.99')))
       throw new BadRequestException(
-        'O valor unitário calculado excede o limite. Use o total sem distribuição ou revise as quantidades.',
+        'O valor unitário calculado excede o limite. Revise os valores e as quantidades dos itens.',
       );
     const outsourcedItems = data.items.filter((item) => item.outsourced);
     if (
@@ -378,10 +403,7 @@ export class OrdersService {
           releaseDate: data.releaseDate,
           dueDate: data.dueDate,
           notes: data.notes || null,
-          fixedTotal:
-            data.totalValue !== undefined && !data.distributeTotal
-              ? data.totalValue
-              : null,
+          fixedTotal: null,
           createdById: userId,
           updatedById: userId,
           items: {
