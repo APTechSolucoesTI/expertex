@@ -39,7 +39,6 @@ import {
 } from "@/components/multi-combobox";
 import { OrderItemsSummary } from "@/components/order-items-summary";
 import { OrderEditButton } from "@/components/order-edit-button";
-import { MaterialHoldButton } from "@/components/material-hold-button";
 import { OrderCalendarCards } from "@/components/order-calendar-cards";
 import { PageHeader } from "@/components/page-header";
 import { SearchableSelect } from "@/components/searchable-select";
@@ -674,9 +673,6 @@ function Kanban({
                       {order.customer.name}
                     </p>
                     <OrderItemsSummary order={order} className="mt-3" />
-                    <div className="mt-3">
-                      <MaterialHoldButton order={order} />
-                    </div>
                     <div className="mt-3">
                       <OrderStatusSummary order={order} />
                       <p className="mt-2 text-xs tabular-nums text-muted-foreground">
