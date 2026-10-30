@@ -27,6 +27,7 @@ import { generateOrderPdf } from "@/lib/order-pdf";
 import type { Order, OrderItem, User } from "@/lib/types";
 import { PageHeader } from "@/components/page-header";
 import { OrderEditButton } from "@/components/order-edit-button";
+import { MaterialHoldButton } from "@/components/material-hold-button";
 import { ItemStatusSummary } from "@/components/order-status";
 import { DataState, LoadingState } from "@/components/data-state";
 import { StatusBadge } from "@/components/status-badge";
@@ -189,6 +190,7 @@ export default function OrderDetailPage() {
         description={order.customer.name}
         action={
           <div className="flex flex-wrap gap-2">
+            <MaterialHoldButton order={order} />
             {fromPcp && <OrderEditButton order={order} />}
             {canChangeProduction &&
               !order.outsourced &&
@@ -241,6 +243,17 @@ export default function OrderDetailPage() {
           </div>
         }
       />
+      {order.materialHoldReason && (
+        <div
+          role="status"
+          className="mb-5 rounded-lg border border-[var(--danger-text)] bg-[var(--danger-bg)] p-4 text-[var(--danger-text)]"
+        >
+          <p className="text-sm font-semibold">Parado por falta de material</p>
+          <p className="mt-1 whitespace-pre-wrap break-words text-sm">
+            {order.materialHoldReason}
+          </p>
+        </div>
+      )}
       <div
         className={`mb-5 grid gap-3 sm:grid-cols-2 ${canViewFinancial ? "xl:grid-cols-5" : "xl:grid-cols-3"}`}
       >

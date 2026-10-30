@@ -233,6 +233,8 @@ model Order {
   dueDate             DateTime    @map("due_date") @db.Date
   notes               String?
   fixedTotal          Decimal?    @map("fixed_total") @db.Decimal(14, 2)
+  materialHoldReason  String?     @map("material_hold_reason") @db.VarChar(2000)
+  materialHoldAt      DateTime?   @map("material_hold_at") @db.Timestamptz(3)
   source              String?     @db.VarChar(60)
   externalId          String?     @map("external_id") @db.VarChar(120)
   integrationMetadata Json?       @map("integration_metadata")

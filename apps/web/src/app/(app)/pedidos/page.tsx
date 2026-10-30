@@ -51,7 +51,10 @@ import { OutsourcingBoard } from "@/components/outsourcing-board";
 import { OrderViewPagination } from "@/components/order-view-pagination";
 import { fetchCalendarOrders } from "@/lib/order-views";
 
-const lanes = productionLanes;
+const lanes = [
+  ...productionLanes,
+  ["MATERIAL_HOLD", "Falta de material"],
+] as const;
 const statusOptions: ComboboxOption[] = lanes.map(([value, label]) => ({
   value,
   label,
@@ -375,10 +378,12 @@ function ProductionKanban({ orders }: { orders: Order[] }) {
     );
   return (
     <div className="overflow-x-auto pb-4">
-      <div className="grid min-w-[1100px] grid-cols-5 gap-3">
+      <div className="grid min-w-[1320px] grid-cols-6 gap-3">
         {lanes.map(([status, label]) => {
-          const laneItems = visibleOrders.filter(
-            (order) => order.boardStage === status,
+          const laneItems = visibleOrders.filter((order) =>
+            order.materialHoldReason
+              ? status === "MATERIAL_HOLD"
+              : order.boardStage === status,
           );
           return (
             <section
@@ -452,7 +457,11 @@ function ProductionList({ orders }: { orders: Order[] }) {
         {orders.map((order) => (
           <div
             key={order.id}
-            className="flex items-center gap-2 p-3 transition hover:bg-muted/50"
+            className={cn(
+              "flex items-center gap-2 p-3 transition hover:bg-muted/50",
+              order.materialHoldReason &&
+                "border-l-4 border-[var(--danger-text)] bg-[var(--danger-bg)] hover:bg-[var(--danger-bg)]",
+            )}
           >
             <Link
               href={`/pedidos/${order.id}`}

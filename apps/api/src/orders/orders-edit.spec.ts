@@ -308,10 +308,13 @@ describe('permissão HTTP para editar ordens', () => {
   let app: INestApplication<App>;
   let permissions: string[];
   const update = jest.fn(() => Promise.resolve({ id: ids.order }));
+  const setMaterialHold = jest.fn(() => Promise.resolve({ id: ids.order }));
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       controllers: [OrdersController],
-      providers: [{ provide: OrdersService, useValue: { update } }],
+      providers: [
+        { provide: OrdersService, useValue: { update, setMaterialHold } },
+      ],
     }).compile();
     app = module.createNestApplication();
     app.use((req: Request, _res: Response, next: NextFunction) => {
@@ -340,6 +343,26 @@ describe('permissão HTTP para editar ordens', () => {
       .send(payload())
       .expect(403);
     expect(update).not.toHaveBeenCalled();
+  });
+  it('exige permissão de produção para registrar falta de material', async () => {
+    await request(app.getHttpServer())
+      .patch(`/orders/${ids.order}/material-hold`)
+      .send({ reason: 'Falta tecido' })
+      .expect(403);
+    permissions = ['orders:change_production'];
+    await request(app.getHttpServer())
+      .patch(`/orders/${ids.order}/material-hold`)
+      .send({ reason: 'Falta tecido' })
+      .expect(200);
+    expect(setMaterialHold).toHaveBeenCalledWith(
+      ids.order,
+      'Falta tecido',
+      ids.user,
+    );
+    await request(app.getHttpServer())
+      .patch(`/orders/${ids.order}/material-hold`)
+      .send({ reason: '  ' })
+      .expect(400);
   });
   it('permite edição sem exigir permissão de financeiro ou alteração de etapas', async () => {
     permissions = ['pcp:view', 'orders:edit'];

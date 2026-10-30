@@ -24,6 +24,8 @@ function CalendarCard({
       className={cn(
         "block space-y-2 rounded-md border border-l-[3px] bg-background p-2 transition hover:bg-secondary/70",
         border,
+        order.materialHoldReason &&
+          "border-[var(--danger-text)] bg-[var(--danger-bg)] hover:bg-[var(--danger-bg)]",
       )}
     >
       <span className="font-mono text-xs font-bold text-primary">

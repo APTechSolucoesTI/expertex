@@ -96,6 +96,14 @@ export function OrderStatusSummary({ order }: { order: Order }) {
   }
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+      {order.materialHoldReason && order.operationalStatus !== "CANCELED" && (
+        <div className="w-full space-y-1 rounded-md bg-[var(--danger-bg)] p-2 text-[var(--danger-text)]">
+          <StatusBadge status="MATERIAL_HOLD" />
+          <p className="whitespace-pre-wrap break-words text-xs">
+            {order.materialHoldReason}
+          </p>
+        </div>
+      )}
       <StatusBadge
         status={
           order.outsourced && order.operationalStatus !== "CANCELED"

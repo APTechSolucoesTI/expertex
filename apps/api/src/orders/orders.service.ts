@@ -16,6 +16,7 @@ import {
   type OrderEditInput,
 } from '@expertex/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { validateMaterialHold } from './material-hold';
 import {
   aggregateOrderStatus,
   billingStatus,
@@ -66,6 +67,56 @@ const detailInclude = {
 @Injectable()
 export class OrdersService {
   constructor(private readonly prisma: PrismaService) {}
+  async setMaterialHold(id: string, reason: string | null, userId: string) {
+    return this.prisma.$transaction(
+      async (tx) => {
+        await this.lockMaterialHold(tx, id, true);
+        const order = await tx.order.findFirst({
+          where: { id, archivedAt: null },
+          include: { items: { select: { status: true } } },
+        });
+        if (!order) throw new NotFoundException('Ordem não encontrada.');
+        const text = validateMaterialHold(
+          reason,
+          order.items.map((item) => item.status),
+        );
+        const updated = await tx.order.update({
+          where: { id },
+          data: {
+            materialHoldReason: text,
+            materialHoldAt: text ? (order.materialHoldAt ?? new Date()) : null,
+            updatedById: userId,
+          },
+          select: { id: true, materialHoldReason: true, materialHoldAt: true },
+        });
+        await tx.auditLog.create({
+          data: {
+            userId,
+            action: text ? 'MATERIAL_HOLD' : 'RESUME_MATERIAL_HOLD',
+            entity: 'Order',
+            entityId: id,
+            oldValue: { reason: order.materialHoldReason },
+            newValue: { reason: text },
+          },
+        });
+        return updated;
+      },
+      { isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted },
+    );
+  }
+  private async lockMaterialHold(
+    tx: Prisma.TransactionClient,
+    id: string,
+    allowPaused = false,
+  ) {
+    const rows = await tx.$queryRaw<
+      Array<{ material_hold_reason: string | null }>
+    >`SELECT material_hold_reason FROM orders WHERE id = ${id}::uuid FOR UPDATE`;
+    if (!allowPaused && rows[0]?.material_hold_reason)
+      throw new BadRequestException(
+        'Retome a OP pausada por falta de material antes de alterar sua etapa.',
+      );
+  }
   async editOptions(
     resource: 'customers' | 'products' | 'materials',
     query: ListQuery,
@@ -126,7 +177,11 @@ export class OrdersService {
     return { items, total, page: query.page, pageSize: query.pageSize };
   }
   async list(query: ListQuery, canViewFinancial = false) {
-    const statuses = (query.status ?? '').split(',').filter(Boolean);
+    const requestedStatuses = (query.status ?? '').split(',').filter(Boolean);
+    const wantsHold = requestedStatuses.includes('MATERIAL_HOLD');
+    const statuses = requestedStatuses.filter(
+      (status) => status !== 'MATERIAL_HOLD',
+    );
     if (
       statuses.some(
         (status) =>
@@ -217,7 +272,12 @@ export class OrdersService {
         ],
       });
     }
-    if ((statuses.length && query.view !== 'production') || query.category) {
+    if (query.category)
+      conditions.push({
+        items: { some: { product: { category: query.category } } },
+      });
+    const statusStart = conditions.length;
+    if (statuses.length && query.view !== 'production') {
       conditions.push({ items: { some: itemFilter } });
     }
     if (query.view === 'production' && statuses.length) {
@@ -267,6 +327,19 @@ export class OrdersService {
           };
         }),
       });
+    }
+    if (wantsHold) {
+      const stageConditions = conditions.splice(statusStart);
+      conditions.push(
+        statuses.length
+          ? {
+              OR: [
+                { materialHoldReason: { not: null } },
+                { AND: stageConditions },
+              ],
+            }
+          : { materialHoldReason: { not: null } },
+      );
     }
     const where: Prisma.OrderWhereInput = {
       archivedAt: null,
@@ -715,6 +788,7 @@ export class OrdersService {
     if (!allowed[item.status].includes(next))
       throw new BadRequestException('Transição de produção não permitida.');
     return this.prisma.$transaction(async (tx) => {
+      await this.lockMaterialHold(tx, item.orderId, next === 'CANCELED');
       const now = new Date();
       const updated = await tx.orderItem.update({
         where: { id: itemId },
@@ -731,6 +805,20 @@ export class OrdersService {
           outsourced: item.outsourced,
         },
       });
+      if (
+        next === 'CANCELED' &&
+        !(await tx.orderItem.count({
+          where: {
+            orderId: item.orderId,
+            status: { notIn: ['CANCELED', 'COMPLETED'] },
+          },
+        }))
+      ) {
+        await tx.order.update({
+          where: { id: item.orderId },
+          data: { materialHoldReason: null, materialHoldAt: null },
+        });
+      }
       await tx.productionEvent.create({
         data: {
           orderItemId: itemId,
@@ -765,11 +853,16 @@ export class OrdersService {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
+          await this.lockMaterialHold(tx, id);
           const order = await tx.order.findFirst({
             where: { id, archivedAt: null },
             include: { items: true },
           });
           if (!order) throw new NotFoundException('Ordem não encontrada.');
+          if (order.materialHoldReason)
+            throw new BadRequestException(
+              'Retome a OP antes de alterar sua etapa.',
+            );
           const active = order.items.filter(
             (item) => item.status !== 'CANCELED',
           );
@@ -860,6 +953,7 @@ export class OrdersService {
 
   async outsource(id: string, thirdPartyId: string, userId?: string) {
     return this.prisma.$transaction(async (tx) => {
+      await this.lockMaterialHold(tx, id);
       const order = await tx.order.findFirst({
         where: { id, archivedAt: null },
         include: { items: true },
@@ -940,6 +1034,7 @@ export class OrdersService {
 
   async receive(id: string, userId?: string) {
     return this.prisma.$transaction(async (tx) => {
+      await this.lockMaterialHold(tx, id);
       const order = await tx.order.findFirst({
         where: { id, archivedAt: null },
         include: { items: true },
@@ -1096,6 +1191,15 @@ export class OrdersService {
     if (!activeItems.length)
       throw new BadRequestException('Esta ordem já está cancelada.');
     await this.prisma.$transaction(async (tx) => {
+      await this.lockMaterialHold(tx, id, true);
+      await tx.order.update({
+        where: { id },
+        data: {
+          materialHoldReason: null,
+          materialHoldAt: null,
+          updatedById: userId,
+        },
+      });
       await tx.orderItem.updateMany({
         where: { id: { in: activeItems.map((item) => item.id) } },
         data: { status: 'CANCELED' },
@@ -1115,7 +1219,10 @@ export class OrdersService {
           action: 'CANCEL',
           entity: 'Order',
           entityId: id,
-          oldValue: { statuses: activeItems.map((item) => item.status) },
+          oldValue: {
+            statuses: activeItems.map((item) => item.status),
+            materialHoldReason: order.materialHoldReason,
+          },
           newValue: { status: 'CANCELED' },
         },
       });

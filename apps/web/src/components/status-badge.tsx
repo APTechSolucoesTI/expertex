@@ -13,6 +13,11 @@ const map: Record<
   string,
   { label: string; className: string; icon: typeof Circle }
 > = {
+  MATERIAL_HOLD: {
+    label: "Falta de material",
+    className: "bg-[var(--danger-bg)] text-[var(--danger-text)]",
+    icon: AlertTriangle,
+  },
   WAITING: {
     label: "Aguardando",
     className: "bg-muted text-muted-foreground",
@@ -123,7 +128,9 @@ export function StatusBadge({
     >
       <Icon className="size-3" />
       {label ??
-        (status === "SENT" || status === "RECEIVED"
+        (status === "SENT" ||
+        status === "RECEIVED" ||
+        status === "MATERIAL_HOLD"
           ? item.label
           : getDomainLabel(status, item.label))}
     </span>

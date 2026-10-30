@@ -94,6 +94,10 @@ Consulte [docs/IMPORT_LEGACY.md](docs/IMPORT_LEGACY.md) e [docs/SPREADSHEET_MAPP
 
 ## Qualidade
 
+### Pausa por falta de material
+
+No detalhe da OP (fábrica ou PCP), **Falta de material** registra uma descrição obrigatória. A ação exige `orders:change_production`; não concede acesso financeiro. A pendência permanece após recarregar, aparece em vermelho com texto na lista e na agenda e tem coluna própria nos kanbans de produção e terceiros. **Material disponível / retomar** remove a pausa e mantém a etapa, os itens e os prazos anteriores. Enquanto pausada, a API impede avanço de etapa, envio ou recebimento de terceiro; o cancelamento limpa a pausa. Operações são auditadas e serializadas por bloqueio da ordem. Migration aditiva: `202610300001_material_hold`. Sem variáveis novas de ambiente.
+
 ### Edição de ordens de produção
 
 O botão **Editar OP** fica no **PCP Administrativo** (kanban, lista e terceiros) e no detalhe aberto pelo PCP (`origem=pcp`), nunca na visão da fábrica. Exige acesso ao PCP (`pcp:view`) e **Ordens de produção → Editar** (`orders:edit`), as mesmas permissões validadas pelo `PATCH /orders/:id` e pelos endpoints de opções. A edição atualiza número, cliente, liberação, prazos, observações, produto, quantidade e materiais dos itens existentes, sem recriar itens nem alterar valores, faturamento ou etapas. Nas OPs terceirizadas, permite trocar o terceiro responsável preservando envio, recebimento e histórico. Os seletores pesquisam cadastros ativos com paginação no servidor, sem exigir acesso às telas de cadastro.

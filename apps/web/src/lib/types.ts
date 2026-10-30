@@ -61,6 +61,8 @@ export type OrderItem = {
 };
 export type Order = {
   id: string;
+  materialHoldReason?: string | null;
+  materialHoldAt?: string | null;
   number: string;
   releaseDate: string;
   dueDate: string;

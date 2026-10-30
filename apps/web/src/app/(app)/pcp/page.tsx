@@ -39,6 +39,7 @@ import {
 } from "@/components/multi-combobox";
 import { OrderItemsSummary } from "@/components/order-items-summary";
 import { OrderEditButton } from "@/components/order-edit-button";
+import { MaterialHoldButton } from "@/components/material-hold-button";
 import { OrderCalendarCards } from "@/components/order-calendar-cards";
 import { PageHeader } from "@/components/page-header";
 import { SearchableSelect } from "@/components/searchable-select";
@@ -64,7 +65,10 @@ import { OutsourcingBoard } from "@/components/outsourcing-board";
 import { OrderViewPagination } from "@/components/order-view-pagination";
 import { fetchCalendarOrders, invalidateOrderViews } from "@/lib/order-views";
 
-const lanes = productionLanes;
+const lanes = [
+  ...productionLanes,
+  ["MATERIAL_HOLD", "Falta de material"],
+] as const;
 const statusOptions: ComboboxOption[] = lanes.map(([value, label]) => ({
   value,
   label,
@@ -490,7 +494,11 @@ function PcpList({
         {orders.map((order) => (
           <div
             key={order.id}
-            className="grid gap-3 p-3 hover:bg-muted/50 lg:grid-cols-[72px_minmax(0,1fr)_minmax(180px,1.3fr)_88px_100px_112px] lg:items-center"
+            className={cn(
+              "grid gap-3 p-3 hover:bg-muted/50 lg:grid-cols-[72px_minmax(0,1fr)_minmax(180px,1.3fr)_88px_100px_112px] lg:items-center",
+              order.materialHoldReason &&
+                "border-l-4 border-[var(--danger-text)] bg-[var(--danger-bg)] hover:bg-[var(--danger-bg)]",
+            )}
           >
             <Link
               href={`/pedidos/${order.id}?origem=pcp`}
@@ -574,10 +582,12 @@ function Kanban({
   };
   return (
     <div className="overflow-x-auto pb-4">
-      <div className="grid min-w-[1100px] grid-cols-5 gap-3">
+      <div className="grid min-w-[1320px] grid-cols-6 gap-3">
         {lanes.map(([status, label]) => {
-          const laneItems = visibleOrders.filter(
-            (order) => order.boardStage === status,
+          const laneItems = visibleOrders.filter((order) =>
+            order.materialHoldReason
+              ? status === "MATERIAL_HOLD"
+              : order.boardStage === status,
           );
           const accepts = dragging
             ? allowed(dragging.status).includes(status)
@@ -615,6 +625,7 @@ function Kanban({
                   <article
                     key={order.id}
                     draggable={
+                      !order.materialHoldReason &&
                       canMove &&
                       !pending &&
                       allowed(order.boardStage).length > 0
@@ -663,6 +674,9 @@ function Kanban({
                       {order.customer.name}
                     </p>
                     <OrderItemsSummary order={order} className="mt-3" />
+                    <div className="mt-3">
+                      <MaterialHoldButton order={order} />
+                    </div>
                     <div className="mt-3">
                       <OrderStatusSummary order={order} />
                       <p className="mt-2 text-xs tabular-nums text-muted-foreground">

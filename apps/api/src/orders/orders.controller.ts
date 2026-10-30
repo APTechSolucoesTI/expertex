@@ -118,6 +118,22 @@ export class OrdersController {
   ) {
     return this.service.changeOrderStatus(id, body.status, user.id);
   }
+  @Patch(':id/material-hold')
+  @RequirePermissions('orders:change_production')
+  materialHold(
+    @Param('id', new ZodPipe(z.string().uuid())) id: string,
+    @Body(
+      new ZodPipe(
+        z
+          .object({ reason: z.string().trim().min(1).max(2000).nullable() })
+          .strict(),
+      ),
+    )
+    body: { reason: string | null },
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.setMaterialHold(id, body.reason, user.id);
+  }
   @Patch('items/:id/financial')
   @RequirePermissions('orders:bill')
   updateFinancial(
