@@ -4,7 +4,13 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { Prisma, ProductCategory, MaterialType } from '@prisma/client';
+import {
+  Prisma,
+  ProductCategory,
+  MaterialType,
+  MaterialUsage,
+} from '@prisma/client';
+import { materialUsageFilter } from './material-usage';
 import { type ListQuery } from '@expertex/shared';
 import { PrismaService } from '../prisma/prisma.service';
 
@@ -342,6 +348,14 @@ export class CatalogsService {
   }
 
   async materials(query: ListQuery) {
+    const product = query.productId
+      ? await this.prisma.product.findUnique({
+          where: { id: query.productId },
+          select: { category: true },
+        })
+      : null;
+    if (query.productId && !product)
+      throw new NotFoundException('Produto não encontrado.');
     const where: Prisma.MaterialWhereInput = query.search
       ? {
           OR: [
@@ -350,6 +364,11 @@ export class CatalogsService {
           ],
         }
       : {};
+    Object.assign(
+      where,
+      materialUsageFilter(query.materialUsage, product?.category),
+      product ? { active: true } : {},
+    );
     const [items, total] = await this.prisma.$transaction([
       this.prisma.material.findMany({
         where,
@@ -362,6 +381,7 @@ export class CatalogsService {
     return { items, total, page: query.page, pageSize: query.pageSize };
   }
   createMaterial(data: {
+    usage?: MaterialUsage;
     code: string;
     description: string;
     type: MaterialType;
@@ -376,6 +396,7 @@ export class CatalogsService {
   async updateMaterial(
     id: string,
     data: Partial<{
+      usage: MaterialUsage;
       code: string;
       description: string;
       type: MaterialType;

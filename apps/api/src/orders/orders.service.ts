@@ -19,6 +19,10 @@ import { PrismaService } from '../prisma/prisma.service';
 import { validateMaterialHold } from './material-hold';
 import { categoryView } from './category-view';
 import {
+  materialUsageFilter,
+  compatibleMaterialUsage,
+} from '../catalogs/material-usage';
+import {
   aggregateOrderStatus,
   billingStatus,
   businessDaysBetween,
@@ -161,9 +165,18 @@ export class OrdersService {
       ]);
       return { items, total, page: query.page, pageSize: query.pageSize };
     }
+    const product = query.productId
+      ? await this.prisma.product.findUnique({
+          where: { id: query.productId },
+          select: { category: true },
+        })
+      : null;
+    if (query.productId && !product)
+      throw new NotFoundException('Produto não encontrado.');
     const where = {
       active: true,
       OR: [{ description: search }, { code: search }],
+      ...materialUsageFilter(query.materialUsage, product?.category),
     };
     const [items, total] = await this.prisma.$transaction([
       this.prisma.material.findMany({
@@ -500,6 +513,35 @@ export class OrdersService {
       thirdParties.map((party) => [party.id, party.name]),
     );
     const createdId = await this.prisma.$transaction(async (tx) => {
+      const products = await tx.product.findMany({
+        where: { id: { in: data.items.map((item) => item.productId) } },
+        select: { id: true, category: true },
+      });
+      const materials = await tx.material.findMany({
+        where: {
+          id: {
+            in: data.items.flatMap((item) =>
+              item.materials.map((link) => link.materialId),
+            ),
+          },
+        },
+        select: { id: true, usage: true, active: true },
+      });
+      for (const item of data.items) {
+        const product = products.find((row) => row.id === item.productId);
+        if (!product) throw new BadRequestException('Produto não encontrado.');
+        for (const link of item.materials) {
+          const material = materials.find((row) => row.id === link.materialId);
+          if (
+            !material ||
+            !material.active ||
+            !compatibleMaterialUsage(material.usage, product.category)
+          )
+            throw new BadRequestException(
+              'O material selecionado não está disponível para a categoria do produto. Selecione um material compatível ou de uso comum.',
+            );
+        }
+      }
       const created = await tx.order.create({
         data: {
           number: data.number,
@@ -608,7 +650,7 @@ export class OrdersService {
           ];
           const products = await tx.product.findMany({
             where: { id: { in: productIds } },
-            select: { id: true, active: true },
+            select: { id: true, active: true, category: true },
           });
           const materialIds = [
             ...new Set(
@@ -619,7 +661,7 @@ export class OrdersService {
           ];
           const materials = await tx.material.findMany({
             where: { id: { in: materialIds } },
-            select: { id: true, active: true },
+            select: { id: true, active: true, usage: true },
           });
           for (const item of data.items) {
             const existing = current.items.find((row) => row.id === item.id)!;
@@ -652,6 +694,18 @@ export class OrdersService {
                   ))
               )
                 throw new BadRequestException('Selecione materiais ativos.');
+              const historical =
+                existing.productId === item.productId &&
+                existing.materials.some(
+                  (row) => row.materialId === link.materialId,
+                );
+              if (
+                !historical &&
+                !compatibleMaterialUsage(material.usage, product.category)
+              )
+                throw new BadRequestException(
+                  'O material não é compatível com a categoria do produto. Selecione outro material ou remova a associação.',
+                );
             }
           }
           const oldValue = {

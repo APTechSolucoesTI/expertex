@@ -35,6 +35,8 @@ export function CatalogPicker({
   onBlur,
   initial,
   endpoint,
+  productId,
+  disabled,
 }: {
   resource: CatalogResource;
   value: string;
@@ -45,6 +47,8 @@ export function CatalogPicker({
   onBlur?: () => void;
   initial?: CatalogOption | null;
   endpoint?: string;
+  productId?: string;
+  disabled?: boolean;
 }) {
   const loadOptions: SelectLoader<CatalogOption> = async (
     search,
@@ -56,6 +60,8 @@ export function CatalogPicker({
       page: String(page),
       pageSize: "30",
     });
+    if (resource === "materials" && productId)
+      params.set("productId", productId);
     const result = await api<ListResult<CatalogRecord>>(
       `${endpoint ?? `/${resource}`}?${params}`,
       { signal },
@@ -75,7 +81,12 @@ export function CatalogPicker({
   return (
     <SearchableSelect
       label={label}
-      queryKey={endpoint ?? resource}
+      queryKey={
+        productId
+          ? `${endpoint ?? resource}:${productId}`
+          : (endpoint ?? resource)
+      }
+      disabled={disabled}
       value={value}
       onValueChange={onValueChange}
       loadOptions={loadOptions}

@@ -12,12 +12,13 @@ import {
   customerSchema,
   listQuerySchema,
   materialSchema,
+  materialUpdateSchema,
   productSchema,
   thirdPartySchema,
   type ListQuery,
 } from '@expertex/shared';
 import { z } from 'zod';
-import { ProductCategory, MaterialType } from '@prisma/client';
+import { ProductCategory, MaterialType, MaterialUsage } from '@prisma/client';
 import { RequirePermissions } from '../auth/permissions.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthUser } from '../auth/auth.types';
@@ -168,6 +169,7 @@ export class CatalogsController {
   @Post('materials') @RequirePermissions('materials:create') createMaterial(
     @Body(new ZodPipe(materialSchema))
     body: {
+      usage?: MaterialUsage;
       code: string;
       description: string;
       type: MaterialType;
@@ -180,8 +182,9 @@ export class CatalogsController {
   }
   @Patch('materials/:id') @RequirePermissions('materials:edit') updateMaterial(
     @Param('id') id: string,
-    @Body(new ZodPipe(materialSchema.partial()))
+    @Body(new ZodPipe(materialUpdateSchema))
     body: Partial<{
+      usage: MaterialUsage;
       code: string;
       description: string;
       type: MaterialType;

@@ -60,6 +60,8 @@ export type PermissionAction = (typeof permissionActions)[number];
 export type PermissionKey = `${PermissionResource}:${PermissionAction}`;
 
 export const listQuerySchema = z.object({
+  materialUsage: z.enum(["COMMON", "CURTAIN", "BLIND"]).optional(),
+  productId: z.string().uuid().optional(),
   page: z.coerce.number().int().positive().default(1),
   pageSize: z.coerce
     .number()
@@ -110,6 +112,7 @@ export const productSchema = z.object({
   active: z.boolean().default(true),
 });
 export const materialSchema = z.object({
+  usage: z.enum(["COMMON", "CURTAIN", "BLIND"]).default("COMMON"),
   code: z.string().trim().min(1).max(60),
   description: z.string().trim().min(2).max(240),
   type: z.enum(materialTypes),
@@ -117,6 +120,10 @@ export const materialSchema = z.object({
   notes: z.string().trim().max(2000).optional().or(z.literal("")),
   active: z.boolean().default(true),
 });
+export const materialUpdateSchema = materialSchema
+  .omit({ usage: true })
+  .partial()
+  .extend({ usage: z.enum(["COMMON", "CURTAIN", "BLIND"]).optional() });
 export const orderSchema = z
   .object({
     number: z.string().trim().min(1).max(80),

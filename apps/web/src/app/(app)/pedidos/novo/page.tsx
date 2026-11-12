@@ -523,6 +523,8 @@ function OrderItemForm({
                     render={({ field }) => (
                       <CatalogPicker
                         resource="materials"
+                        disabled={!form.watch(`items.${index}.productId`)}
+                        productId={form.watch(`items.${index}.productId`)}
                         label={`Material ${materialIndex + 1} do item ${index + 1}`}
                         value={field.value}
                         onValueChange={field.onChange}

@@ -94,6 +94,12 @@ Consulte [docs/IMPORT_LEGACY.md](docs/IMPORT_LEGACY.md) e [docs/SPREADSHEET_MAPP
 
 ## Qualidade
 
+### Materiais por operação
+
+O cadastro de materiais possui **Aplicação: Cortinas, Persianas ou Uso comum**, independente do tipo (tecido, trilho, varão etc.). A listagem permite filtrar cada aplicação ou exibir Todos. A migration `202611120001_material_usage` adiciona a classificação e o índice por aplicação/ativo. A migration `202611120002_existing_materials_curtain` classifica todos os materiais existentes como Cortinas, conforme solicitado, preservando os vínculos com OPs. Novos cadastros permitem escolher a aplicação e começam com Uso comum.
+
+Na criação/edição da OP, a seleção de materiais pesquisa no servidor usando o produto do item e inclui sua categoria mais Uso comum. Para produtos de ferragens, oferece Uso comum. Trocar o produto atualiza as opções; a API rejeita novas associações incompatíveis. Reclassificar um material não apaga vínculos históricos: uma associação já existente pode ser mantida se o produto do item continuar o mesmo. Alterar o produto exige materiais compatíveis. Permissões permanecem as de cadastro/edição já existentes. Nenhuma variável nova de ambiente.
+
 ### Visões Cortinas e Persianas no PCP
 
 O seletor **Visão do PCP** oferece **Todos** (padrão), **Cortinas** e **Persianas**, reutilizando a categoria dos produtos. A escolha vale para kanban, lista administrativa, terceiros, cancelados e agenda; mudar a categoria retorna à primeira página, mantendo os demais filtros. O dashboard oferece o mesmo seletor e aplica a categoria aos indicadores, ao analítico e às exportações existentes. Nenhuma categoria é gravada manualmente na OP.

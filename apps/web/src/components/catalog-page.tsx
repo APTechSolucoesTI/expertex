@@ -61,6 +61,7 @@ type CatalogItem = {
   description?: string;
   category?: string;
   type?: string;
+  usage?: "COMMON" | "CURTAIN" | "BLIND";
   unit?: string;
   defaultLeadDays?: number;
   notes?: string;
@@ -82,6 +83,7 @@ type CatalogForm = {
   description: string;
   category: "CURTAIN" | "BLIND" | "HARDWARE";
   type: "FABRIC" | "RAIL" | "ROD" | "COMPONENT" | "OTHER";
+  usage: "COMMON" | "CURTAIN" | "BLIND";
   unit: string;
   defaultLeadDays?: number;
   notes: string;
@@ -121,13 +123,14 @@ export function CatalogPage({ resource }: { resource: keyof typeof configs }) {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
   const [search, setSearch] = useState("");
+  const [materialUsage, setMaterialUsage] = useState("ALL");
   const [dialog, setDialog] = useState(false);
   const [editing, setEditing] = useState<CatalogItem | null>(null);
   const query = useQuery({
-    queryKey: [resource, page, pageSize, search],
+    queryKey: [resource, page, pageSize, search, materialUsage],
     queryFn: () =>
       api<ListResult<CatalogItem>>(
-        `${config.endpoint}?page=${page}&pageSize=${pageSize}&search=${encodeURIComponent(search)}`,
+        `${config.endpoint}?page=${page}&pageSize=${pageSize}&search=${encodeURIComponent(search)}${resource === "materials" && materialUsage !== "ALL" ? `&materialUsage=${materialUsage}` : ""}`,
       ),
   });
   const skuFamilies = useQuery({
@@ -147,7 +150,7 @@ export function CatalogPage({ resource }: { resource: keyof typeof configs }) {
       setDialog(false);
       setEditing(null);
       qc.invalidateQueries({ queryKey: [resource] });
-      qc.invalidateQueries({ queryKey: ["select-options", resource] });
+      qc.invalidateQueries({ queryKey: ["select-options"] });
     },
     onError: (error) => toast.error(error.message),
   });
@@ -157,7 +160,7 @@ export function CatalogPage({ resource }: { resource: keyof typeof configs }) {
     onSuccess: () => {
       toast.success("Registro arquivado.");
       qc.invalidateQueries({ queryKey: [resource] });
-      qc.invalidateQueries({ queryKey: ["select-options", resource] });
+      qc.invalidateQueries({ queryKey: ["select-options"] });
     },
     onError: (error) => toast.error(error.message),
   });
@@ -206,6 +209,16 @@ export function CatalogPage({ resource }: { resource: keyof typeof configs }) {
                     row.original.type}
                 </span>
               ),
+            },
+          ]
+        : []),
+      ...(resource === "materials"
+        ? [
+            {
+              id: "usage",
+              header: "Aplicação",
+              cell: ({ row }: { row: { original: CatalogItem } }) =>
+                usageLabels[row.original.usage ?? "COMMON"],
             },
           ]
         : []),
@@ -304,6 +317,20 @@ export function CatalogPage({ resource }: { resource: keyof typeof configs }) {
         }
       />
       <ConfigurableTable
+        toolbar={
+          resource === "materials" ? (
+            <SearchableSelect
+              label="Aplicação do material"
+              value={materialUsage}
+              onValueChange={(value) => {
+                setMaterialUsage(value);
+                setPage(1);
+              }}
+              options={[{ value: "ALL", label: "Todos" }, ...usageOptions]}
+              className="w-full sm:w-48"
+            />
+          ) : undefined
+        }
         listKey={`catalog-${resource}`}
         columns={columns}
         data={query.data?.items ?? []}
@@ -343,6 +370,15 @@ const labels: Record<string, string> = {
   COMPONENT: "Componente",
   OTHER: "Outro",
 };
+const usageLabels = {
+  COMMON: "Uso comum",
+  CURTAIN: "Cortinas",
+  BLIND: "Persianas",
+};
+const usageOptions = Object.entries(usageLabels).map(([value, label]) => ({
+  value,
+  label,
+}));
 function CatalogDialog({
   resource,
   item,
@@ -370,6 +406,7 @@ function CatalogDialog({
       description: "",
       category: "CURTAIN",
       type: "FABRIC",
+      usage: "COMMON",
       unit: resource === "materials" ? "M" : "UN",
       defaultLeadDays: undefined,
       notes: "",
@@ -389,11 +426,12 @@ function CatalogDialog({
         category:
           (item?.category as CatalogForm["category"]) ?? defaults.category,
         type: (item?.type as CatalogForm["type"]) ?? defaults.type,
+        notes: item?.notes ?? "",
       });
   }, [open, item, form, defaults]);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
             {item ? "Editar" : "Novo"}{" "}
@@ -517,6 +555,28 @@ function CatalogDialog({
                 </Field>
               )}
             </>
+          )}
+          {resource === "materials" && (
+            <Field
+              label="Aplicação"
+              error={form.formState.errors.usage?.message}
+            >
+              <SearchableSelect
+                label="Aplicação"
+                value={form.watch("usage")}
+                onValueChange={(value) =>
+                  form.setValue("usage", value as CatalogForm["usage"], {
+                    shouldDirty: true,
+                    shouldValidate: true,
+                  })
+                }
+                options={usageOptions}
+              />
+              <p className="text-xs text-muted-foreground">
+                Uso comum fica disponível para cortinas e persianas.
+                Reclassificar não altera os materiais já associados às OPs.
+              </p>
+            </Field>
           )}
           <Field label="Observações">
             <Textarea rows={3} {...form.register("notes")} />
