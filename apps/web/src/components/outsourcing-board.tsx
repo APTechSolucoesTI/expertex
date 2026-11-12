@@ -206,7 +206,10 @@ export function OutsourcingBoard({
                                 Valor da ordem
                               </span>
                               <span className="text-xs font-semibold tabular">
-                                {formatCurrency(order.totalValue ?? 0)}
+                                {order.totalValue === null &&
+                                order.partialCategoryView
+                                  ? "Total não rateado"
+                                  : formatCurrency(order.totalValue ?? 0)}
                               </span>
                             </div>
                           )}

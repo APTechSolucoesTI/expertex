@@ -38,6 +38,12 @@ export function OrderEditButton({
   compact?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const fullOrder = useQuery({
+    queryKey: ["order", order.id],
+    queryFn: () => api<Order>(`/orders/${order.id}`),
+    enabled: open && !!order.categoryScope,
+    staleTime: 0,
+  });
   const user = useQuery({
     queryKey: ["me"],
     queryFn: () => api<User>("/auth/me"),
@@ -62,7 +68,40 @@ export function OrderEditButton({
         <Pencil className="size-4" />
         {!compact && "Editar OP"}
       </Button>
-      {open && <OrderEditDialog order={order} onClose={() => setOpen(false)} />}
+      {open &&
+        (!order.categoryScope ||
+          (fullOrder.data && !fullOrder.isFetching && !fullOrder.isError)) && (
+          <OrderEditDialog
+            order={order.categoryScope ? fullOrder.data! : order}
+            onClose={() => setOpen(false)}
+          />
+        )}
+      {open &&
+        order.categoryScope &&
+        (!fullOrder.data || fullOrder.isFetching || fullOrder.isError) && (
+          <Dialog open onOpenChange={setOpen}>
+            <DialogContent>
+              <DialogHeader>
+                <DialogTitle>Carregando a OP completa</DialogTitle>
+                <DialogDescription>
+                  A edição mantém todos os itens da ordem, inclusive de outras
+                  categorias.
+                </DialogDescription>
+              </DialogHeader>
+              {fullOrder.isError ? (
+                <Button variant="outline" onClick={() => fullOrder.refetch()}>
+                  Tentar novamente
+                </Button>
+              ) : (
+                <Loader2
+                  role="status"
+                  aria-label="Carregando ordem"
+                  className="size-5 animate-spin"
+                />
+              )}
+            </DialogContent>
+          </Dialog>
+        )}
     </>
   );
 }

@@ -61,6 +61,8 @@ export type OrderItem = {
 };
 export type Order = {
   id: string;
+  categoryScope?: string;
+  partialCategoryView?: boolean;
   materialHoldReason?: string | null;
   materialHoldAt?: string | null;
   number: string;

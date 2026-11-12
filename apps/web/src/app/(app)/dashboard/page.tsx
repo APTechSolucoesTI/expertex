@@ -59,6 +59,7 @@ import {
   type ComboboxOption,
 } from "@/components/multi-combobox";
 import { PageHeader } from "@/components/page-header";
+import { ProductionCategoryFilter } from "@/components/production-category-filter";
 import { ProductionCapacityChart } from "@/components/production-capacity-chart";
 import { Button } from "@/components/ui/button";
 import {
@@ -78,9 +79,6 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 
 const statusLabel: Record<string, string> = statusLabels;
 const categoryLabel: Record<string, string> = productCategoryLabels;
-const categoryOptions: ComboboxOption[] = Object.entries(
-  productCategoryLabels,
-).map(([value, label]) => ({ value, label }));
 const statusOptions: ComboboxOption[] = Object.entries(statusLabels).map(
   ([value, label]) => ({ value, label }),
 );
@@ -347,6 +345,15 @@ export default function DashboardPage() {
       />
 
       <section className="mb-5 rounded-lg border bg-card p-3 shadow-card">
+        <ProductionCategoryFilter
+          value={
+            categories.length === 1 &&
+            ["CURTAIN", "BLIND"].includes(categories[0])
+              ? categories[0]
+              : "ALL"
+          }
+          onChange={(value) => setCategories(value === "ALL" ? [] : [value])}
+        />
         <div className="mb-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
             <SlidersHorizontal className="size-4 text-primary" /> Filtros do
@@ -375,13 +382,6 @@ export default function DashboardPage() {
             onChange={setProducts}
             disabled={filterOptionsQuery.isLoading}
             className="w-52"
-          />
-          <MultiCombobox
-            label="Categorias"
-            options={categoryOptions}
-            value={categories}
-            onChange={setCategories}
-            className="w-40"
           />
           <MultiCombobox
             label="Status"

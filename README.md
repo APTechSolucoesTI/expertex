@@ -94,6 +94,12 @@ Consulte [docs/IMPORT_LEGACY.md](docs/IMPORT_LEGACY.md) e [docs/SPREADSHEET_MAPP
 
 ## Qualidade
 
+### Visões Cortinas e Persianas no PCP
+
+O seletor **Visão do PCP** oferece **Todos** (padrão), **Cortinas** e **Persianas**, reutilizando a categoria dos produtos. A escolha vale para kanban, lista administrativa, terceiros, cancelados e agenda; mudar a categoria retorna à primeira página, mantendo os demais filtros. O dashboard oferece o mesmo seletor e aplica a categoria aos indicadores, ao analítico e às exportações existentes. Nenhuma categoria é gravada manualmente na OP.
+
+OPs mistas aparecem nas duas visões, mas somente seus itens e quantidades correspondentes são exibidos. Etapa, cancelamento e movimentações continuam sendo da OP inteira; o detalhe e a edição carregam todos os itens. Valores calculados por item são filtrados; total fixo de uma OP mista aparece como **Total não rateado**, sem inventar distribuição financeira entre categorias. A capacidade do dashboard continua sendo a referência geral da fábrica. Sem migration ou alteração de ambiente.
+
 ### Pausa por falta de material
 
 No detalhe da OP (fábrica ou PCP), **Falta de material** registra uma descrição obrigatória. A ação exige `orders:change_production`; não concede acesso financeiro. A pendência permanece após recarregar, aparece em vermelho com texto na lista e na agenda e tem coluna própria nos kanbans de produção e terceiros. **Material disponível / retomar** remove a pausa e mantém a etapa, os itens e os prazos anteriores. Enquanto pausada, a API impede avanço de etapa, envio ou recebimento de terceiro; o cancelamento limpa a pausa. Operações são auditadas e serializadas por bloqueio da ordem. Migration aditiva: `202610300001_material_hold`. Sem variáveis novas de ambiente.

@@ -17,6 +17,7 @@ import {
 } from '@expertex/shared';
 import { PrismaService } from '../prisma/prisma.service';
 import { validateMaterialHold } from './material-hold';
+import { categoryView } from './category-view';
 import {
   aggregateOrderStatus,
   billingStatus,
@@ -362,7 +363,37 @@ export class OrdersService {
       this.prisma.order.count({ where }),
     ]);
     return {
-      items: orders.map((order) => this.decorate(order, canViewFinancial)),
+      items: orders.map((order) => {
+        const decorated = this.decorate(order, canViewFinancial);
+        if (!query.category) return decorated;
+        const items = categoryView(decorated.items, query.category);
+        const partial = items.length !== decorated.items.length;
+        return {
+          ...decorated,
+          items,
+          categoryScope: query.category,
+          partialCategoryView: partial,
+          totalQuantity: items.reduce((sum, item) => sum + item.quantity, 0),
+          // Um total fixo da OP não pertence a uma categoria sem regra de rateio.
+          totalValue:
+            !canViewFinancial || (partial && order.fixedTotal !== null)
+              ? null
+              : partial
+                ? items.reduce(
+                    (sum, item) =>
+                      sum +
+                      Number(
+                        item.lineTotal ??
+                          item.quantity * Number(item.unitValue),
+                      ),
+                    0,
+                  )
+                : decorated.totalValue,
+          billedQuantity: canViewFinancial
+            ? items.reduce((sum, item) => sum + Number(item.billedQuantity), 0)
+            : null,
+        };
+      }),
       total,
       page: query.page,
       pageSize: query.pageSize,

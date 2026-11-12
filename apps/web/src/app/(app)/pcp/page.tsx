@@ -38,6 +38,7 @@ import {
   type ComboboxOption,
 } from "@/components/multi-combobox";
 import { OrderItemsSummary } from "@/components/order-items-summary";
+import { ProductionCategoryFilter } from "@/components/production-category-filter";
 import { OrderEditButton } from "@/components/order-edit-button";
 import { OrderCalendarCards } from "@/components/order-calendar-cards";
 import { PageHeader } from "@/components/page-header";
@@ -76,6 +77,7 @@ const statusOptions: ComboboxOption[] = lanes.map(([value, label]) => ({
 export default function PcpPage() {
   const qc = useQueryClient();
   const [tab, setTab] = useState("kanban");
+  const [category, setCategory] = useState("ALL");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -102,8 +104,9 @@ export default function PcpPage() {
     if (from) params.set("from", from);
     if (to) params.set("to", to);
     if (statuses.length) params.set("status", statuses.join(","));
+    if (category !== "ALL") params.set("category", category);
     return params;
-  }, [from, search, statuses, to, tab, page, pageSize]);
+  }, [from, search, statuses, to, tab, page, pageSize, category]);
   const query = useQuery({
     queryKey: ["pcp", commonParams.toString()],
     queryFn: () => api<ListResult<Order>>(`/orders?${commonParams}`),
@@ -124,8 +127,9 @@ export default function PcpPage() {
       to: format(calendarEnd, "yyyy-MM-dd"),
     });
     if (statuses.length) params.set("status", statuses.join(","));
+    if (category !== "ALL") params.set("category", category);
     return params;
-  }, [calendarEnd, calendarStart, search, statuses]);
+  }, [calendarEnd, calendarStart, search, statuses, category]);
   const calendarQuery = useQuery({
     queryKey: ["pcp-calendar", calendarParams.toString()],
     queryFn: () => fetchCalendarOrders(calendarParams),
@@ -194,10 +198,29 @@ export default function PcpPage() {
   return (
     <>
       <PageHeader
-        title="PCP administrativo"
+        title={
+          category === "CURTAIN"
+            ? "PCP Cortinas"
+            : category === "BLIND"
+              ? "PCP Persianas"
+              : "PCP administrativo"
+        }
         description="Planejamento, prioridades, prazos e visão financeira da carteira de produção."
         icon={Workflow}
       />
+      <ProductionCategoryFilter
+        value={category}
+        onChange={(value) => {
+          setCategory(value);
+          setPage(1);
+        }}
+      />
+      {category !== "ALL" && (
+        <p className="mb-4 text-xs text-muted-foreground">
+          Itens e quantidades da categoria escolhida. Etapas e ações continuam
+          vinculadas à OP inteira; totais fixos de OPs mistas não são rateados.
+        </p>
+      )}
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <Metric
           label="Ordens na visão"
@@ -212,8 +235,22 @@ export default function PcpPage() {
         />
         {canViewFinancial && (
           <Metric
-            label="Valor nesta página"
-            value={formatCurrency(metrics.value)}
+            label={
+              orders.some(
+                (order) =>
+                  order.partialCategoryView && order.totalValue === null,
+              )
+                ? "Valor na categoria (sem totais mistos)"
+                : "Valor nesta página"
+            }
+            value={
+              orders.some(
+                (order) =>
+                  order.partialCategoryView && order.totalValue === null,
+              )
+                ? `${formatCurrency(metrics.value)} + não rateados`
+                : formatCurrency(metrics.value)
+            }
             icon={WalletCards}
           />
         )}
@@ -501,7 +538,7 @@ function PcpList({
           >
             <Link
               href={`/pedidos/${order.id}?origem=pcp`}
-              className="font-mono text-xs font-bold text-primary"
+              className="min-w-0 break-words font-mono text-xs font-bold text-primary"
             >
               #{order.number}
             </Link>
@@ -515,7 +552,9 @@ function PcpList({
             <span className="text-xs tabular">{formatDate(order.dueDate)}</span>
             <span className="text-right text-xs font-semibold tabular">
               {order.financialAccess
-                ? formatCurrency(order.totalValue ?? 0)
+                ? order.totalValue === null && order.partialCategoryView
+                  ? "Total não rateado"
+                  : formatCurrency(order.totalValue ?? 0)
                 : "Restrito"}
             </span>
             <div className="flex justify-end gap-1">
@@ -685,7 +724,10 @@ function Kanban({
                           Valor do pedido
                         </span>
                         <span className="text-xs font-semibold tabular">
-                          {formatCurrency(order.totalValue ?? 0)}
+                          {order.totalValue === null &&
+                          order.partialCategoryView
+                            ? "Total não rateado"
+                            : formatCurrency(order.totalValue ?? 0)}
                         </span>
                       </div>
                     )}

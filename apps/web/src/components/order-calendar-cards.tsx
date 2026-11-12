@@ -36,7 +36,9 @@ function CalendarCard({
       <OrderItemsSummary order={order} showItemDates />
       {administrative && order.financialAccess && (
         <p className="border-t pt-2 text-right text-xs font-semibold tabular-nums">
-          {formatCurrency(order.totalValue ?? 0)}
+          {order.totalValue === null && order.partialCategoryView
+            ? "Total não rateado"
+            : formatCurrency(order.totalValue ?? 0)}
         </p>
       )}
     </Link>

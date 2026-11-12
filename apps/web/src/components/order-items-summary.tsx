@@ -16,6 +16,12 @@ export function OrderItemsSummary({
       className={cn("space-y-2 text-xs", className)}
       data-order-items={order.id}
     >
+      {order.partialCategoryView && (
+        <p className="text-xs text-muted-foreground">
+          OP mista · exibindo apenas os itens desta categoria. Ações afetam a OP
+          inteira.
+        </p>
+      )}
       <p className="font-semibold tabular-nums">
         Qtd. total: {formatNumber(order.totalQuantity, 3)}{" "}
         <span className="font-normal text-muted-foreground">
