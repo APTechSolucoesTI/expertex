@@ -94,6 +94,10 @@ Consulte [docs/IMPORT_LEGACY.md](docs/IMPORT_LEGACY.md) e [docs/SPREADSHEET_MAPP
 
 ## Qualidade
 
+### Etapas dos terceiros
+
+A aba Terceiros segue a sequência **Enviado para Corte → Enviado para Terceiro → Recebido Novamente → Faturado → Falta de Material**. Novas OPs cadastradas como terceirizadas começam no corte. O envio direto pelo botão de terceirização registra o envio ao terceiro. O campo `Outsourcing.stage` mantém a preparação persistida por item, enquanto retorno e faturamento continuam derivados dos registros existentes. A migration `202611160001_outsourcing_cutting` mantém as terceirizações existentes como enviadas ao terceiro. As mudanças entre corte e envio exigem `orders:change_production`, respeitam a pausa por material e ficam na auditoria. O recebimento exige envio ao terceiro. Nenhuma variável de ambiente adicional.
+
 ### Materiais por operação
 
 O cadastro de materiais possui **Aplicação: Cortinas, Persianas ou Uso comum**, independente do tipo (tecido, trilho, varão etc.). A listagem permite filtrar cada aplicação ou exibir Todos. A migration `202611120001_material_usage` adiciona a classificação e o índice por aplicação/ativo. A migration `202611120002_existing_materials_curtain` classifica todos os materiais existentes como Cortinas, conforme solicitado, preservando os vínculos com OPs. Novos cadastros permitem escolher a aplicação e começam com Uso comum.

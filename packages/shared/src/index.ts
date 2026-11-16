@@ -375,8 +375,9 @@ export const productionLanes = [
   ["BILLED", "Faturado"],
 ] as const;
 export const outsourcingLanes = [
-  ["SENT", "Enviado"],
-  ["RECEIVED", "Recebido novamente"],
+  ["CUTTING", "Enviado para Corte"],
+  ["SENT", "Enviado para Terceiro"],
+  ["RECEIVED", "Recebido Novamente"],
   ["BILLED", "Faturado"],
 ] as const;
 
@@ -421,6 +422,7 @@ export function outsourcingStage(
     status: OperationalStatus;
     quantity: number;
     billedQuantity: number;
+    outsourcing?: { stage?: string } | null;
   }>,
 ) {
   const active = items.filter((item) => item.status !== "CANCELED");
@@ -431,5 +433,12 @@ export function outsourcingStage(
     return "BILLED";
   if (active.length && active.every((item) => item.status === "COMPLETED"))
     return "RECEIVED";
+  if (
+    active.some(
+      (item) =>
+        item.status !== "COMPLETED" && item.outsourcing?.stage === "CUTTING",
+    )
+  )
+    return "CUTTING";
   return "SENT";
 }

@@ -566,7 +566,7 @@ export class OrdersService {
                       create: {
                         thirdPartyId: item.thirdPartyId,
                         supplier: thirdPartyNames.get(item.thirdPartyId),
-                        sentAt: new Date(),
+                        stage: 'CUTTING',
                       },
                     },
                   }
@@ -1117,18 +1117,71 @@ export class OrdersService {
     });
   }
 
+  async changeOutsourcingStage(
+    id: string,
+    stage: 'CUTTING' | 'SENT',
+    userId?: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockMaterialHold(tx, id);
+      const order = await tx.order.findFirst({
+        where: { id, archivedAt: null },
+        include: { items: { include: { outsourcing: true } } },
+      });
+      if (!order) throw new NotFoundException('Ordem não encontrada.');
+      const active = order.items.filter((item) => item.status !== 'CANCELED');
+      if (
+        !active.length ||
+        active.some(
+          (item) =>
+            !item.outsourced ||
+            !item.outsourcing ||
+            item.status === 'COMPLETED',
+        ) ||
+        active.every((item) => item.billedQuantity.gte(item.quantity))
+      )
+        throw new BadRequestException(
+          'Somente ordens terceirizadas com envio ou corte em andamento podem mudar esta etapa.',
+        );
+      if (active.every((item) => item.outsourcing!.stage === stage))
+        return { id, stage };
+      const now = new Date();
+      await tx.outsourcing.updateMany({
+        where: { orderItemId: { in: active.map((item) => item.id) } },
+        data: { stage, sentAt: stage === 'SENT' ? now : null },
+      });
+      await tx.order.update({ where: { id }, data: { updatedById: userId } });
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'CHANGE_OUTSOURCING_STAGE',
+          entity: 'Order',
+          entityId: id,
+          oldValue: active.map((item) => ({
+            id: item.id,
+            stage: item.outsourcing!.stage,
+            sentAt: item.outsourcing!.sentAt,
+          })),
+          newValue: { stage },
+        },
+      });
+      return { id, stage };
+    });
+  }
+
   async receive(id: string, userId?: string) {
     return this.prisma.$transaction(async (tx) => {
       await this.lockMaterialHold(tx, id);
       const order = await tx.order.findFirst({
         where: { id, archivedAt: null },
-        include: { items: true },
+        include: { items: { include: { outsourcing: true } } },
       });
       if (!order) throw new NotFoundException('Ordem não encontrada.');
       const active = order.items.filter((item) => item.status !== 'CANCELED');
       if (
         !active.length ||
         !active.some((item) => item.outsourced) ||
+        active.some((item) => item.outsourcing?.stage === 'CUTTING') ||
         active.every((item) => item.status === 'COMPLETED')
       )
         throw new BadRequestException(

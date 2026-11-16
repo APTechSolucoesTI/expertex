@@ -44,11 +44,29 @@ export function OutsourcingBoard({
     },
     onError: (error) => toast.error(error.message),
   });
-  const busy = pending || receive.isPending;
+  const preparation = useMutation({
+    mutationFn: ({ id, stage }: { id: string; stage: string }) =>
+      api(`/orders/${id}/outsourcing-stage`, {
+        method: "POST",
+        body: JSON.stringify({ stage }),
+      }),
+    onSuccess: () => {
+      toast.success("Etapa atualizada.");
+      void invalidateOrderViews(qc);
+    },
+    onError: (error) => toast.error(error.message),
+  });
+  const busy = pending || receive.isPending || preparation.isPending;
   const allowed = (order: Order): string[] =>
     order.materialHoldReason
       ? []
       : [
+          ...(canReceive && order.outsourcingStage === "CUTTING"
+            ? ["SENT"]
+            : []),
+          ...(canReceive && order.outsourcingStage === "SENT"
+            ? ["CUTTING"]
+            : []),
           ...(canReceive && order.outsourcingStage === "SENT"
             ? ["RECEIVED"]
             : []),
@@ -61,6 +79,8 @@ export function OutsourcingBoard({
   const move = (order: Order, stage: string) => {
     if (busy || !allowed(order).includes(stage)) return;
     if (stage === "RECEIVED") receive.mutate(order.id);
+    else if (stage === "CUTTING" || stage === "SENT")
+      preparation.mutate({ id: order.id, stage });
     else if (stage === "BILLED") {
       toast.info("Registre o faturamento dos itens para concluir esta etapa.");
       router.push(`/pedidos/${order.id}?origem=pcp`);
@@ -81,8 +101,8 @@ export function OutsourcingBoard({
         registrado mesmo quando não há retorno à fábrica.
       </p>
       <div className="overflow-x-auto pb-4">
-        <div className="grid min-w-[880px] grid-cols-4 gap-3">
-          {[...outsourcingLanes, ["MATERIAL_HOLD", "Falta de material"]].map(
+        <div className="grid min-w-[1200px] grid-cols-5 gap-3">
+          {[...outsourcingLanes, ["MATERIAL_HOLD", "Falta de Material"]].map(
             ([stage, label]) => {
               const selected = orders.filter((order) =>
                 order.materialHoldReason
@@ -160,10 +180,12 @@ export function OutsourcingBoard({
                             >
                               OS #{order.number}
                             </Link>
-                            {receive.isPending &&
-                              receive.variables === order.id && (
-                                <Loader2 className="ml-auto size-3 animate-spin" />
-                              )}
+                            {((receive.isPending &&
+                              receive.variables === order.id) ||
+                              (preparation.isPending &&
+                                preparation.variables?.id === order.id)) && (
+                              <Loader2 className="ml-auto size-3 animate-spin" />
+                            )}
                             {administrative && (
                               <div className="ml-auto">
                                 <OrderEditButton order={order} compact />
@@ -190,12 +212,14 @@ export function OutsourcingBoard({
                           </div>
                           <div className="mt-2 space-y-1 text-xs tabular-nums text-muted-foreground">
                             <p>Prazo: {formatDate(order.dueDate)}</p>
-                            <p>
-                              Enviado:{" "}
-                              {details?.sentAt
-                                ? formatDate(details.sentAt)
-                                : "Data não registrada"}
-                            </p>
+                            {order.outsourcingStage !== "CUTTING" && (
+                              <p>
+                                Enviado ao terceiro:{" "}
+                                {details?.sentAt
+                                  ? formatDate(details.sentAt)
+                                  : "Data não registrada"}
+                              </p>
+                            )}
                             {details?.returnedAt && (
                               <p>Recebido: {formatDate(details.returnedAt)}</p>
                             )}

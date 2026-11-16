@@ -336,11 +336,17 @@ model BillingEntry {
   @@map("billing_entries")
 }
 
+enum OutsourcingPreparation {
+  CUTTING
+  SENT
+}
+
 model Outsourcing {
   id             String      @id @default(uuid()) @db.Uuid
   orderItemId    String      @unique @map("order_item_id") @db.Uuid
   thirdPartyId   String?     @map("third_party_id") @db.Uuid
   supplier       String?     @db.VarChar(160)
+  stage          OutsourcingPreparation @default(SENT)
   sentAt         DateTime?   @map("sent_at") @db.Date
   expectedReturn DateTime?   @map("expected_return") @db.Date
   returnedAt     DateTime?   @map("returned_at") @db.Date

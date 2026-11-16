@@ -50,6 +50,7 @@ export type OrderItem = {
   }>;
   outsourcing?: {
     id: string;
+    stage?: "CUTTING" | "SENT";
     thirdPartyId?: string | null;
     thirdParty?: { id: string; code: string; name: string } | null;
     supplier?: string | null;
@@ -76,7 +77,7 @@ export type Order = {
   operationalStatus: string;
   boardStage: string;
   outsourced: boolean;
-  outsourcingStage: "SENT" | "RECEIVED" | "BILLED";
+  outsourcingStage: "CUTTING" | "SENT" | "RECEIVED" | "BILLED";
   financialAccess: boolean;
   pricingMode: "ITEMS" | "ORDER_TOTAL";
   totalValue: number | null;

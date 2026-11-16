@@ -84,6 +84,22 @@ describe('regras críticas do PCP', () => {
       ]),
     ).toBe('SENT');
   });
+  it('mantém o corte antes do envio ao terceiro, preservando retorno e faturamento', () => {
+    const item = {
+      status: 'OUTSOURCED' as const,
+      quantity: 10,
+      billedQuantity: 0,
+      outsourcing: { stage: 'CUTTING' as const },
+    };
+    expect(outsourcingStage([item])).toBe('CUTTING');
+    expect(
+      outsourcingStage([item, { ...item, outsourcing: { stage: 'SENT' } }]),
+    ).toBe('CUTTING');
+    expect(outsourcingStage([{ ...item, status: 'COMPLETED' }])).toBe(
+      'RECEIVED',
+    );
+    expect(outsourcingStage([{ ...item, billedQuantity: 10 }])).toBe('BILLED');
+  });
   it('rejeita terceirização parcial de uma ordem', () => {
     const id = '123e4567-e89b-42d3-a456-426614174000';
     const input = {

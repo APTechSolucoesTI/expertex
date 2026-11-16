@@ -177,6 +177,50 @@ assert.equal(
   'BILLED',
 );
 const direct = await create(`SEM-RETORNO-${suffix}`, true);
+assert.equal(direct.outsourcingStage, 'CUTTING');
+assert.ok(direct.items.every((item) => item.outsourcing.sentAt === null));
+await request(`/orders/${direct.id}/receive`, 'POST', {}, 400);
+await request(`/orders/${direct.id}/material-hold`, 'PATCH', {
+  reason: 'Falta tecido para corte',
+});
+await request(
+  `/orders/${direct.id}/outsourcing-stage`,
+  'POST',
+  { stage: 'SENT' },
+  400,
+);
+await request(`/orders/${direct.id}/material-hold`, 'PATCH', { reason: null });
+await request(
+  `/orders/${direct.id}/outsourcing-stage`,
+  'POST',
+  { stage: 'SENT' },
+  201,
+);
+detail = await request(`/orders/${direct.id}`);
+assert.equal(detail.outsourcingStage, 'SENT');
+assert.ok(detail.items.every((item) => item.outsourcing.sentAt));
+await request(
+  `/orders/${direct.id}/outsourcing-stage`,
+  'POST',
+  { stage: 'CUTTING' },
+  201,
+);
+assert.equal(
+  (await request(`/orders/${direct.id}`)).outsourcingStage,
+  'CUTTING',
+);
+await request(
+  `/orders/${direct.id}/outsourcing-stage`,
+  'POST',
+  { stage: 'SENT' },
+  201,
+);
+await request(
+  `/orders/${internal.id}/outsourcing-stage`,
+  'POST',
+  { stage: 'CUTTING' },
+  400,
+);
 for (const item of direct.items)
   await request(
     `/orders/items/${item.id}/billing`,
@@ -261,6 +305,12 @@ await request(
   403,
 );
 await request(`/orders/${direct.id}/receive`, 'POST', {}, 403);
+await request(
+  `/orders/${direct.id}/outsourcing-stage`,
+  'POST',
+  { stage: 'CUTTING' },
+  403,
+);
 cookie = adminCookie;
 console.log(
   JSON.stringify({
@@ -269,6 +319,7 @@ console.log(
       'partial and full billing',
       'server stage filters',
       'whole order outsourcing',
+      'cutting, sending, material pause and stage permissions',
       'calendar retention',
       'received persistence',
       'billing without return',

@@ -179,6 +179,16 @@ export class OrdersController {
   ) {
     return this.service.outsource(id, body.thirdPartyId, user.id);
   }
+  @Post(':id/outsourcing-stage')
+  @RequirePermissions('orders:change_production')
+  changeOutsourcingStage(
+    @Param('id') id: string,
+    @Body(new ZodPipe(z.object({ stage: z.enum(['CUTTING', 'SENT']) })))
+    body: { stage: 'CUTTING' | 'SENT' },
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.changeOutsourcingStage(id, body.stage, user.id);
+  }
   @Post(':id/receive') @RequirePermissions('orders:change_production') receive(
     @Param('id') id: string,
     @CurrentUser() user: AuthUser,

@@ -67,7 +67,9 @@ export function ItemStatusSummary({
                 ? "RECEIVED"
                 : item.status === "CANCELED"
                   ? "CANCELED"
-                  : "SENT"
+                  : item.outsourcing?.stage === "CUTTING"
+                    ? "CUTTING"
+                    : "SENT"
             : item.boardStage
         }
       />

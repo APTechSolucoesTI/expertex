@@ -40,13 +40,18 @@ const map: Record<
       "bg-violet-100 text-violet-700 dark:bg-violet-950 dark:text-violet-300",
     icon: Truck,
   },
+  CUTTING: {
+    label: "Enviado para Corte",
+    className: "bg-[var(--info-bg)] text-[var(--info-text)]",
+    icon: Factory,
+  },
   SENT: {
-    label: "Enviado",
+    label: "Enviado para Terceiro",
     className: "bg-[var(--info-bg)] text-[var(--info-text)]",
     icon: Truck,
   },
   RECEIVED: {
-    label: "Recebido novamente",
+    label: "Recebido Novamente",
     className: "bg-[var(--success-bg)] text-[var(--success-text)]",
     icon: CheckCircle2,
   },
@@ -128,7 +133,8 @@ export function StatusBadge({
     >
       <Icon className="size-3" />
       {label ??
-        (status === "SENT" ||
+        (status === "CUTTING" ||
+        status === "SENT" ||
         status === "RECEIVED" ||
         status === "MATERIAL_HOLD"
           ? item.label
