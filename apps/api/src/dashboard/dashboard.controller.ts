@@ -4,6 +4,8 @@ import { DashboardService, type DashboardFilters } from './dashboard.service';
 import { CurrentUser } from '../auth/current-user.decorator';
 import type { AuthUser } from '../auth/auth.types';
 import { financialVisibility } from './financial-visibility';
+import { ZodPipe } from '../common/zod.pipe';
+import { dashboardPeriodSchema } from './dashboard-period';
 @Controller()
 export class DashboardController {
   constructor(private readonly service: DashboardService) {}
@@ -15,7 +17,7 @@ export class DashboardController {
   @Get('dashboard/overview')
   @RequirePermissions('dashboard:view')
   async overview(
-    @Query() filters: DashboardFilters,
+    @Query(new ZodPipe(dashboardPeriodSchema)) filters: DashboardFilters,
     @CurrentUser() user: AuthUser,
   ) {
     return financialVisibility(
@@ -27,7 +29,7 @@ export class DashboardController {
   @RequirePermissions('dashboard:view')
   async drilldown(
     @Query('metric') metric: string,
-    @Query() filters: DashboardFilters,
+    @Query(new ZodPipe(dashboardPeriodSchema)) filters: DashboardFilters,
     @CurrentUser() user: AuthUser,
   ) {
     return financialVisibility(
@@ -36,7 +38,7 @@ export class DashboardController {
     );
   }
   @Get('reports') @RequirePermissions('reports:view') async reports(
-    @Query() filters: DashboardFilters,
+    @Query(new ZodPipe(dashboardPeriodSchema)) filters: DashboardFilters,
     @CurrentUser() user: AuthUser,
   ) {
     return financialVisibility(
@@ -51,7 +53,10 @@ export class DashboardController {
     'Content-Disposition',
     'attachment; filename="relatorio-expertex.csv"',
   )
-  exportCsv(@Query() filters: DashboardFilters, @CurrentUser() user: AuthUser) {
+  exportCsv(
+    @Query(new ZodPipe(dashboardPeriodSchema)) filters: DashboardFilters,
+    @CurrentUser() user: AuthUser,
+  ) {
     return this.service.reportCsv(
       filters,
       user.permissions.includes('orders:bill'),

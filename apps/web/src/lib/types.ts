@@ -70,6 +70,7 @@ export type Order = {
   releaseDate: string;
   dueDate: string;
   notes?: string;
+  completedAt?: string | null;
   source?: string | null;
   createdAt?: string;
   updatedAt?: string;
@@ -268,6 +269,7 @@ export type DashboardDrilldownRow = {
   releaseDate: string;
   dueDate: string;
   completedAt: string | null;
+  orderCompletedAt: string | null;
   month: string;
   status: string;
   outsourced: boolean;

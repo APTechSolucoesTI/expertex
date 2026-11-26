@@ -875,8 +875,8 @@ export class OrdersService {
     return this.prisma.$transaction(async (tx) => {
       await this.lockMaterialHold(tx, item.orderId, next === 'CANCELED');
       const now = new Date();
-      const updated = await tx.orderItem.update({
-        where: { id: itemId },
+      const updated = await tx.orderItem.updateMany({
+        where: { id: itemId, status: item.status, updatedAt: item.updatedAt },
         data: {
           status: next,
           productionStart:
@@ -890,6 +890,10 @@ export class OrdersService {
           outsourced: item.outsourced,
         },
       });
+      if (updated.count !== 1)
+        throw new BadRequestException(
+          'O item mudou. Atualize a página antes de alterar sua etapa.',
+        );
       if (
         next === 'CANCELED' &&
         !(await tx.orderItem.count({
@@ -924,9 +928,9 @@ export class OrdersService {
         },
       });
       return {
-        id: updated.id,
-        orderId: updated.orderId,
-        status: updated.status,
+        id: item.id,
+        orderId: item.orderId,
+        status: next,
       };
     });
   }

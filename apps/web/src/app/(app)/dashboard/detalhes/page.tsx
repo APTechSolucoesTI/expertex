@@ -39,6 +39,7 @@ import { PageHeader } from "@/components/page-header";
 import { StatusBadge } from "@/components/status-badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { DateFieldSelect } from "@/components/date-field-select";
 import { api, formatCurrency, formatDate, formatNumber } from "@/lib/api";
 import { createExpertexPdf } from "@/lib/pdf-report";
 import type {
@@ -126,6 +127,8 @@ const exportColumns = [
   "Saldo",
   "Liberação",
   "Prazo",
+  "Finalização da OP",
+  "Finalização do item",
   "Status",
   "Situação do prazo",
   "Dias de atraso",
@@ -147,6 +150,8 @@ function rowToExport(row: DashboardDrilldownRow) {
     row.pendingQuantity,
     formatDate(row.releaseDate),
     formatDate(row.dueDate),
+    row.orderCompletedAt ? formatDate(row.orderCompletedAt) : "Não registrada",
+    row.completedAt ? formatDate(row.completedAt) : "Não registrada",
     getDomainLabel(row.status),
     getDomainLabel(row.deadlineStatus),
     row.delayDays,
@@ -172,6 +177,13 @@ function DashboardDetailsContent() {
   const metric = searchParams.get("metric") ?? "all";
   const [from, setFrom] = useState(searchParams.get("from") ?? "");
   const [to, setTo] = useState(searchParams.get("to") ?? "");
+  const [dateField, setDateField] = useState<"due" | "completion">(
+    searchParams.get("dateField") === "completion" ? "completion" : "due",
+  );
+  const returnTo = searchParams.get("returnTo");
+  const dashboardHref = returnTo?.startsWith("/dashboard?")
+    ? returnTo
+    : `/dashboard?${new URLSearchParams([...searchParams.entries()].filter(([key]) => ["from", "to", "dateField", "categories", "customers", "products", "statuses", "outsourced"].includes(key)))}`;
   const [month, setMonth] = useState(searchParams.get("month") ?? "all");
   const [categories, setCategories] = useState(() =>
     splitValues(searchParams.get("categories") ?? searchParams.get("category")),
@@ -222,6 +234,8 @@ function DashboardDetailsContent() {
 
   const baseParams = useMemo(() => {
     const next = new URLSearchParams({ metric });
+    next.set("dateField", dateField);
+    if (returnTo?.startsWith("/dashboard?")) next.set("returnTo", returnTo);
     if (from) next.set("from", from);
     if (to) next.set("to", to);
     if (month !== "all") next.set("month", month);
@@ -235,6 +249,8 @@ function DashboardDetailsContent() {
   }, [
     categories,
     customers,
+    dateField,
+    returnTo,
     deferredSearch,
     from,
     metric,
@@ -350,6 +366,22 @@ function DashboardDetailsContent() {
         ),
       },
       {
+        accessorKey: "orderCompletedAt",
+        header: "Finalização da OP",
+        cell: ({ row }) =>
+          row.original.orderCompletedAt
+            ? formatDate(row.original.orderCompletedAt)
+            : "Não registrada",
+      },
+      {
+        accessorKey: "completedAt",
+        header: "Finalização do item",
+        cell: ({ row }) =>
+          row.original.completedAt
+            ? formatDate(row.original.completedAt)
+            : "Não registrada",
+      },
+      {
         accessorKey: "status",
         header: "Produção",
         cell: ({ getValue }) => <StatusBadge status={String(getValue())} />,
@@ -431,13 +463,18 @@ function DashboardDetailsContent() {
           { wch: 16 },
           { wch: 16 },
         ];
-        worksheet["!autofilter"] = { ref: `A1:O${result.items.length + 1}` };
+        worksheet["!autofilter"] = {
+          ref: XLSX.utils.encode_range({
+            s: { r: 0, c: 0 },
+            e: { r: result.items.length, c: exportColumns.length - 1 },
+          }),
+        };
         XLSX.utils.book_append_sheet(workbook, worksheet, "Análise PCP");
         XLSX.writeFile(workbook, `${filename}.xlsx`);
       } else {
         const report = await createExpertexPdf({
           title: info.title,
-          subtitle: `${result.total} registros · ${from || "início"} a ${to || "hoje"}`,
+          subtitle: `${result.total} registros · ${dateField === "completion" ? "Finalização" : "Prazo"} de ${from || "início"} a ${to || "hoje"}`,
           reference: "ANALÍTICO",
           orientation: "landscape",
         });
@@ -463,11 +500,12 @@ function DashboardDetailsContent() {
         report.table(
           [
             { label: "OS", width: 17 },
-            { label: "Cliente", width: 42 },
-            { label: "Produto", width: 62 },
+            { label: "Cliente", width: 36 },
+            { label: "Produto", width: 48 },
             { label: "Qtd.", width: 17, align: "right" },
             { label: "Fat.", width: 17, align: "right" },
             { label: "Prazo", width: 24 },
+            { label: "Finalização OP", width: 24 },
             { label: "Status", width: 31 },
             { label: "Atraso", width: 19, align: "right" },
             { label: "Valor", width: 28, align: "right" },
@@ -479,6 +517,9 @@ function DashboardDetailsContent() {
             formatNumber(row.quantity, 1),
             formatNumber(row.billedQuantity, 1),
             formatDate(row.dueDate),
+            row.orderCompletedAt
+              ? formatDate(row.orderCompletedAt)
+              : "Não registrada",
             getDomainLabel(row.status),
             row.delayDays ? `${row.delayDays} dias` : "—",
             row.valueScope === "ORDER_TOTAL"
@@ -505,7 +546,7 @@ function DashboardDetailsContent() {
     <>
       <div className="mb-4">
         <Button asChild variant="ghost" size="sm" className="-ml-2">
-          <Link href="/dashboard">
+          <Link href={dashboardHref}>
             <ArrowLeft className="size-4" /> Voltar ao dashboard
           </Link>
         </Button>
@@ -586,6 +627,13 @@ function DashboardDetailsContent() {
         error={query.isError}
         toolbar={
           <div className="flex flex-1 flex-wrap items-center gap-2">
+            <DateFieldSelect
+              value={dateField}
+              onChange={(value) => {
+                setDateField(value);
+                setPage(1);
+              }}
+            />
             <Input
               aria-label="Data inicial"
               type="date"
@@ -607,7 +655,7 @@ function DashboardDetailsContent() {
               className="h-9 w-36"
             />
             <Input
-              aria-label="Mês do prazo"
+              aria-label="Mês do período"
               type="month"
               value={month === "all" ? "" : month}
               onChange={(event) => {

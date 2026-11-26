@@ -25,25 +25,27 @@ import {
 } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { DateFieldSelect } from "@/components/date-field-select";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 export default function ReportsPage() {
   const [from, setFrom] = useState(
     format(startOfMonth(new Date()), "yyyy-MM-dd"),
   );
   const [to, setTo] = useState(format(endOfMonth(new Date()), "yyyy-MM-dd"));
+  const [dateField, setDateField] = useState<"due" | "completion">("due");
+  const params = new URLSearchParams({ from, to, dateField });
+  const periodLabel = dateField === "completion" ? "Finalização" : "Prazo";
   const [exporting, setExporting] = useState("");
   const query = useQuery({
-    queryKey: ["reports", from, to],
-    queryFn: () => api<DashboardData>(`/reports?from=${from}&to=${to}`),
+    queryKey: ["reports", from, to, dateField],
+    queryFn: () => api<DashboardData>(`/reports?${params}`),
   });
   const exportReport = async (type: "csv" | "xlsx" | "pdf") => {
     if (!query.data) return;
     setExporting(type);
     try {
       if (type === "csv") {
-        const content = await api<string>(
-          `/reports/export.csv?from=${from}&to=${to}`,
-        );
+        const content = await api<string>(`/reports/export.csv?${params}`);
         download(
           new Blob(["\ufeff", content], { type: "text/csv;charset=utf-8" }),
           `expertex-${from}-${to}.csv`,
@@ -51,6 +53,15 @@ export default function ReportsPage() {
       } else if (type === "xlsx") {
         const XLSX = await import("xlsx");
         const wb = XLSX.utils.book_new();
+        XLSX.utils.book_append_sheet(
+          wb,
+          XLSX.utils.aoa_to_sheet([
+            ["Período por", periodLabel],
+            ["Maior ou igual a", from],
+            ["Menor ou igual a", to],
+          ]),
+          "Filtros",
+        );
         XLSX.utils.book_append_sheet(
           wb,
           XLSX.utils.json_to_sheet(query.data.topProducts),
@@ -70,7 +81,7 @@ export default function ReportsPage() {
       } else {
         const report = await createExpertexPdf({
           title: "Relatório de produção",
-          subtitle: `Período de ${from.split("-").reverse().join("/")} a ${to.split("-").reverse().join("/")}`,
+          subtitle: `${periodLabel} de ${from.split("-").reverse().join("/")} a ${to.split("-").reverse().join("/")}`,
           reference: "PCP",
         });
         report.section("Resumo do período");
@@ -153,17 +164,22 @@ export default function ReportsPage() {
       />
       <Card className="mb-5 shadow-card">
         <CardContent className="flex flex-col gap-4 p-4 lg:flex-row lg:items-end">
+          <DateFieldSelect value={dateField} onChange={setDateField} />
           <div className="grid flex-1 gap-4 sm:grid-cols-2">
-            <Field label="Data inicial">
+            <Field label={`${periodLabel} maior ou igual a`}>
               <Input
                 type="date"
+                aria-label={`${periodLabel} maior ou igual a`}
+                max={to}
                 value={from}
                 onChange={(e) => setFrom(e.target.value)}
               />
             </Field>
-            <Field label="Data final">
+            <Field label={`${periodLabel} menor ou igual a`}>
               <Input
                 type="date"
+                aria-label={`${periodLabel} menor ou igual a`}
+                min={from}
                 value={to}
                 onChange={(e) => setTo(e.target.value)}
               />

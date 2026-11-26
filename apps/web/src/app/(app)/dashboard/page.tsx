@@ -50,6 +50,12 @@ import {
   YAxis,
 } from "recharts";
 import { toast } from "sonner";
+import {
+  useDashboardFilters,
+  dashboardFilterQuery,
+  type DashboardFilterState,
+} from "@/hooks/use-dashboard-filters";
+import { DateFieldSelect } from "@/components/date-field-select";
 import { api, formatCurrency, formatNumber } from "@/lib/api";
 import { createExpertexPdf } from "@/lib/pdf-report";
 import type { DashboardData, DashboardFilterOptions } from "@/lib/types";
@@ -116,17 +122,45 @@ const monthLabel = (value: unknown) =>
   format(new Date(`${String(value)}-02T12:00:00`), "MMM/yy", { locale: ptBR });
 
 export default function DashboardPage() {
-  const initialRange = useMemo(() => periodRange("all"), []);
-  const [dateRange, setDateRange] = useState({
-    from: format(initialRange.from, "yyyy-MM-dd"),
-    to: format(initialRange.to, "yyyy-MM-dd"),
-    preset: "all",
-  });
-  const [categories, setCategories] = useState<string[]>([]);
-  const [statuses, setStatuses] = useState<string[]>([]);
-  const [origins, setOrigins] = useState<string[]>([]);
-  const [customers, setCustomers] = useState<string[]>([]);
-  const [products, setProducts] = useState<string[]>([]);
+  const defaults = useMemo<DashboardFilterState>(() => {
+    const range = periodRange("all");
+    return {
+      dateRange: {
+        from: format(range.from, "yyyy-MM-dd"),
+        to: format(range.to, "yyyy-MM-dd"),
+        preset: "all",
+      },
+      dateField: "due",
+      categories: [],
+      statuses: [],
+      origins: [],
+      customers: [],
+      products: [],
+      tab: "executive",
+    };
+  }, []);
+  const { filters, setFilters, ready } = useDashboardFilters(defaults);
+  const {
+    dateRange,
+    dateField,
+    categories,
+    statuses,
+    origins,
+    customers,
+    products,
+  } = filters;
+  const setDateRange = (dateRange: DashboardFilterState["dateRange"]) =>
+    setFilters((previous) => ({ ...previous, dateRange }));
+  const setCategories = (categories: string[]) =>
+    setFilters((previous) => ({ ...previous, categories }));
+  const setStatuses = (statuses: string[]) =>
+    setFilters((previous) => ({ ...previous, statuses }));
+  const setOrigins = (origins: string[]) =>
+    setFilters((previous) => ({ ...previous, origins }));
+  const setCustomers = (customers: string[]) =>
+    setFilters((previous) => ({ ...previous, customers }));
+  const setProducts = (products: string[]) =>
+    setFilters((previous) => ({ ...previous, products }));
   const [exporting, setExporting] = useState("");
   const from = new Date(`${dateRange.from}T12:00:00`);
   const to = new Date(`${dateRange.to}T12:00:00`);
@@ -159,6 +193,7 @@ export default function DashboardPage() {
     const next = new URLSearchParams({
       from: dateRange.from,
       to: dateRange.to,
+      dateField,
     });
     if (categories.length) next.set("categories", categories.join(","));
     if (statuses.length) next.set("statuses", statuses.join(","));
@@ -166,14 +201,24 @@ export default function DashboardPage() {
     if (products.length) next.set("products", products.join(","));
     if (origins.length === 1) next.set("outsourced", origins[0]);
     return next;
-  }, [categories, customers, dateRange, origins, products, statuses]);
+  }, [
+    categories,
+    customers,
+    dateRange,
+    dateField,
+    origins,
+    products,
+    statuses,
+  ]);
   const query = useQuery({
     queryKey: ["dashboard-premium", params.toString()],
     queryFn: () => api<DashboardData>(`/dashboard/overview?${params}`),
+    enabled: ready,
   });
   const detailsHref = (metric: string, extras?: Record<string, string>) => {
     const next = new URLSearchParams(params);
     next.set("metric", metric);
+    next.set("returnTo", `/dashboard?${dashboardFilterQuery(filters)}`);
     Object.entries(extras ?? {}).forEach(([key, value]) =>
       next.set(key, value),
     );
@@ -238,7 +283,7 @@ export default function DashboardPage() {
       } else {
         const report = await createExpertexPdf({
           title: "Painel executivo de PCP",
-          subtitle: `Período de ${format(from, "dd/MM/yyyy")} a ${format(to, "dd/MM/yyyy")}`,
+          subtitle: `${dateField === "completion" ? "Finalização" : "Prazo"} de ${format(from, "dd/MM/yyyy")} a ${format(to, "dd/MM/yyyy")}`,
           reference: "DASHBOARD",
           orientation: "landscape",
         });
@@ -363,7 +408,13 @@ export default function DashboardPage() {
             Combine quantos filtros precisar
           </span>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-end gap-2">
+          <DateFieldSelect
+            value={dateField}
+            onChange={(dateField) =>
+              setFilters((previous) => ({ ...previous, dateField }))
+            }
+          />
           <DateRangeFilter value={dateRange} onChange={setDateRange} />
           <MultiCombobox
             label="Clientes"
@@ -403,23 +454,14 @@ export default function DashboardPage() {
             customers.length +
             products.length >
             0 ||
-            dateRange.preset === "custom") && (
+            dateRange.preset === "custom" ||
+            dateField === "completion") && (
             <Button
               variant="ghost"
               size="sm"
               className="h-9 text-muted-foreground"
               onClick={() => {
-                const range = periodRange("all");
-                setDateRange({
-                  from: format(range.from, "yyyy-MM-dd"),
-                  to: format(range.to, "yyyy-MM-dd"),
-                  preset: "all",
-                });
-                setCategories([]);
-                setStatuses([]);
-                setOrigins([]);
-                setCustomers([]);
-                setProducts([]);
+                setFilters(defaults);
               }}
             >
               <FilterX className="size-4" /> Limpar filtros
@@ -428,7 +470,7 @@ export default function DashboardPage() {
         </div>
       </section>
 
-      {query.isLoading ? (
+      {!ready || query.isLoading ? (
         <LoadingState rows={12} />
       ) : query.isError ? (
         <DataState
@@ -450,7 +492,15 @@ export default function DashboardPage() {
               valores não definem preços por produto.
             </p>
           )}
-          <DashboardContent data={query.data} detailsHref={detailsHref} />
+          <DashboardContent
+            data={query.data}
+            detailsHref={detailsHref}
+            dateField={dateField}
+            tab={filters.tab}
+            onTabChange={(tab) =>
+              setFilters((previous) => ({ ...previous, tab }))
+            }
+          />
         </>
       ) : null}
     </>
@@ -565,9 +615,15 @@ function DateRangeFilter({
 function DashboardContent({
   data,
   detailsHref,
+  tab,
+  onTabChange,
+  dateField,
 }: {
   data: DashboardData;
   detailsHref: (metric: string, extras?: Record<string, string>) => string;
+  tab: string;
+  onTabChange: (tab: string) => void;
+  dateField: string;
 }) {
   const cards = [
     {
@@ -638,7 +694,7 @@ function DashboardContent({
         ))}
       </div>
 
-      <Tabs defaultValue="executive" className="gap-4">
+      <Tabs value={tab} onValueChange={onTabChange} className="gap-4">
         <div className="overflow-x-auto border-b">
           <TabsList variant="line" className="h-11 min-w-max">
             <TabsTrigger value="executive">Visão executiva</TabsTrigger>
@@ -655,7 +711,11 @@ function DashboardContent({
           <div className="grid gap-5 xl:grid-cols-2">
             <MonthlyBarCard
               title="Quantidade faturada por mês"
-              description="Volume faturado no mês de prazo"
+              description={
+                dateField === "completion"
+                  ? "Volume faturado por mês de finalização da OP"
+                  : "Volume faturado no mês de prazo"
+              }
               total={data.cards.billedQuantity}
               data={data.monthly}
               dataKey="billed"
@@ -664,7 +724,11 @@ function DashboardContent({
             />
             <MonthlyBarCard
               title="Quantidade para entregar por mês"
-              description="Carteira ativa distribuída pelo prazo"
+              description={
+                dateField === "completion"
+                  ? "Carteira da seleção por mês de finalização"
+                  : "Carteira ativa distribuída pelo prazo"
+              }
               total={data.cards.pendingDelivery}
               data={data.monthly}
               dataKey="pending"

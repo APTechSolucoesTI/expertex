@@ -239,6 +239,7 @@ model Order {
   customerId          String      @map("customer_id") @db.Uuid
   releaseDate         DateTime    @map("release_date") @db.Date
   dueDate             DateTime    @map("due_date") @db.Date
+  completedAt         DateTime?   @map("completed_at") @db.Timestamptz(3)
   notes               String?
   fixedTotal          Decimal?    @map("fixed_total") @db.Decimal(14, 2)
   materialHoldReason  String?     @map("material_hold_reason") @db.VarChar(2000)
@@ -260,6 +261,7 @@ model Order {
   @@index([number])
   @@index([customerId, dueDate])
   @@index([dueDate, archivedAt])
+  @@index([completedAt, archivedAt])
   @@map("orders")
 }
 

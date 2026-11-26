@@ -370,6 +370,16 @@ export default function OrderDetailPage() {
               <CardContent className="space-y-4 text-sm">
                 <DateLine label="Liberação" value={order.releaseDate} />
                 <DateLine label="Prazo da ordem" value={order.dueDate} />
+                {order.completedAt ? (
+                  <DateLine
+                    label="Finalização da OP"
+                    value={order.completedAt}
+                  />
+                ) : order.operationalStatus === "COMPLETED" ? (
+                  <p className="text-xs text-muted-foreground">
+                    Finalização da OP com data não registrada no histórico.
+                  </p>
+                ) : null}
                 {order.items.some((i) => i.productionStart) && (
                   <DateLine
                     label="Início da produção"

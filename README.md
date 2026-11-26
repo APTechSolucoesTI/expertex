@@ -94,6 +94,14 @@ Consulte [docs/IMPORT_LEGACY.md](docs/IMPORT_LEGACY.md) e [docs/SPREADSHEET_MAPP
 
 ## Qualidade
 
+### Finalização e períodos de análise
+
+Cada item mantém a finalização em `productionEnd`. A OP mantém `completedAt`, calculada no banco como a última finalização dos itens ativos, desde que todos estejam concluídos com data confirmada. Itens cancelados são desconsiderados. A reabertura limpa a finalização da OP e uma nova conclusão a recalcula. O trigger cobre alterações pela API e importações, dentro da mesma transação.
+
+Dashboard, Analítico e Relatórios permitem escolher **Período por → Prazo de entrega / Data de finalização**. Na segunda opção, os limites inclusivos usam o dia de São Paulo e a finalização da OP, independentemente do prazo original. A evolução mensal segue o critério selecionado. CSV, Excel e PDF respeitam a mesma seleção. Datas de OP e item são exibidas no Analítico e a finalização da OP aparece em seu detalhe. Os filtros e a aba do dashboard são preservados na URL e durante a sessão, inclusive ao retornar pelo menu ou pelo Analítico.
+
+A migration `202611260001_order_completion` consolida as datas existentes e recupera datas ausentes somente quando há transição real de conclusão nos eventos, auditoria ou recebimento do terceiro. Cada recuperação de item gera auditoria. Eventos de importação e `updatedAt` não definem a finalização. Registros sem evidência continuam sem data e não entram em análises por finalização. Itens concluídos sem data também ficam fora dos percentuais de pontualidade. Nenhuma variável de ambiente adicional.
+
 ### Etapas dos terceiros
 
 A aba Terceiros segue a sequência **Enviado para Corte → Enviado para Terceiro → Recebido Novamente → Faturado → Falta de Material**. Novas OPs cadastradas como terceirizadas começam no corte. O envio direto pelo botão de terceirização registra o envio ao terceiro. O campo `Outsourcing.stage` mantém a preparação persistida por item, enquanto retorno e faturamento continuam derivados dos registros existentes. A migration `202611160001_outsourcing_cutting` mantém as terceirizações existentes como enviadas ao terceiro. As mudanças entre corte e envio exigem `orders:change_production`, respeitam a pausa por material e ficam na auditoria. O recebimento exige envio ao terceiro. Nenhuma variável de ambiente adicional.

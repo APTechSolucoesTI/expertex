@@ -12,13 +12,16 @@ import {
   billingStatus,
   businessDaysBetween,
   deadlineStatus,
+  dateOnlyInLocalTime,
 } from '../common/business-rules';
 import { buildCapacitySeries, productionDay } from './production-capacity';
 import { financialVisibility } from './financial-visibility';
+import { dashboardPeriodWhere } from './dashboard-period';
 
 export type DashboardFilters = {
   from?: string;
   to?: string;
+  dateField?: 'due' | 'completion';
   customerId?: string;
   productId?: string;
   customers?: string;
@@ -81,11 +84,12 @@ export class DashboardService {
   async overview(filters: DashboardFilters) {
     const { from, to } = this.range(filters);
     const items = await this.findItems(filters, from, to);
-    const rows = this.decorateItems(items);
+    const rows = this.decorateItems(items, filters.dateField);
     const now = new Date();
     const orderIds = new Set(rows.map((row) => row.orderId));
     const completed = rows.filter((row) => row.status === 'COMPLETED');
-    const onTime = completed.filter((row) => !row.isLate);
+    const datedCompleted = completed.filter((row) => row.completedAt !== null);
+    const onTime = datedCompleted.filter((row) => !row.isLate);
     const overdue = rows.filter((row) => row.isOverdue);
     const dueSoon = rows.filter((row) => row.deadlineStatus === 'DUE_SOON');
     const active = rows.filter(
@@ -164,7 +168,9 @@ export class DashboardService {
           : row.quantity;
         bucket.overdue += row.isOverdue ? row.quantity : 0;
         bucket.onTime +=
-          row.status === 'COMPLETED' && !row.isLate ? row.quantity : 0;
+          row.status === 'COMPLETED' && row.completedAt && !row.isLate
+            ? row.quantity
+            : 0;
         bucket.late += row.isLate ? row.quantity : 0;
         bucket.orders.add(row.orderId);
         bucket.productionValue += row.referenceValue;
@@ -240,7 +246,7 @@ export class DashboardService {
       (sum, row) => sum + row.billedQuantity,
       0,
     );
-    const delayPopulation = completed.length + overdue.length;
+    const delayPopulation = datedCompleted.length + overdue.length;
     const latePopulation = rows.filter((row) => row.isLate).length;
     const averageDelayDays = latePopulation
       ? rows.reduce((sum, row) => sum + (row.isLate ? row.delayDays : 0), 0) /
@@ -289,8 +295,8 @@ export class DashboardService {
         overdue: overdue.length,
         overdueQuantity: overdue.reduce((sum, row) => sum + row.quantity, 0),
         dueSoon: dueSoon.length,
-        onTimeRate: completed.length
-          ? (onTime.length / completed.length) * 100
+        onTimeRate: datedCompleted.length
+          ? (onTime.length / datedCompleted.length) * 100
           : 0,
         lateRate: delayPopulation
           ? (latePopulation / delayPopulation) * 100
@@ -409,7 +415,7 @@ export class DashboardService {
         })
       : await this.findItems(filters, from, to);
     const search = filters.search?.trim().toLocaleLowerCase('pt-BR');
-    const filtered = this.decorateItems(items)
+    const filtered = this.decorateItems(items, filters.dateField)
       .filter((row) => this.matchesMetric(row, metric))
       .filter((row) => !filters.month || row.month === filters.month)
       .filter(
@@ -474,6 +480,8 @@ export class DashboardService {
         'Faturado',
         'Saldo',
         'Prazo',
+        'Finalização da OP',
+        'Finalização do item',
         'Status',
         'Execução',
         'Dias de atraso',
@@ -490,6 +498,10 @@ export class DashboardService {
         String(item.billedQuantity),
         String(item.pendingQuantity),
         item.dueDate.slice(0, 10),
+        item.orderCompletedAt
+          ? productionDay(new Date(item.orderCompletedAt))
+          : '',
+        item.completedAt ? productionDay(new Date(item.completedAt)) : '',
         `${getDomainLabel(item.status)} / ${getDomainLabel(item.billingStatus)}`,
         getProductionOriginLabel(item.outsourced),
         String(item.delayDays),
@@ -526,10 +538,13 @@ export class DashboardService {
   private async findItems(filters: DashboardFilters, from: Date, to: Date) {
     return this.prisma.orderItem.findMany({
       where: {
-        ...this.itemFilters(filters),
-        OR: [
-          { dueDate: { gte: from, lte: to } },
-          { dueDate: null, order: { dueDate: { gte: from, lte: to } } },
+        AND: [
+          this.itemFilters(filters),
+          dashboardPeriodWhere(
+            filters.from ?? productionDay(from),
+            filters.to ?? productionDay(to),
+            filters.dateField,
+          ),
         ],
       },
       include: dashboardItemInclude,
@@ -665,6 +680,9 @@ export class DashboardService {
       where: {
         AND: [
           this.itemFilters(filters),
+          ...(filters.dateField === 'completion'
+            ? [dashboardPeriodWhere(fromDay, toDay, 'completion')]
+            : []),
           { status: { not: 'CANCELED' }, outsourced: false },
           {
             OR: [
@@ -691,7 +709,11 @@ export class DashboardService {
       include: {
         ...dashboardItemInclude,
         events: {
-          where: { newStatus: 'COMPLETED' },
+          where: {
+            newStatus: 'COMPLETED',
+            previousStatus: { not: 'COMPLETED' },
+            NOT: { previousStatus: null },
+          },
           orderBy: { occurredAt: 'desc' },
           take: 1,
         },
@@ -699,7 +721,7 @@ export class DashboardService {
     });
   }
 
-  private decorateItems(items: DashboardItem[]) {
+  private decorateItems(items: DashboardItem[], dateField?: string) {
     const references = new Map<string, Map<string, number>>();
     return items.map((item) => {
       let orderValues = references.get(item.orderId);
@@ -713,7 +735,14 @@ export class DashboardService {
         );
         references.set(item.orderId, orderValues);
       }
-      return this.decorateItem(item, orderValues?.get(item.id));
+      const row = this.decorateItem(item, orderValues?.get(item.id));
+      return {
+        ...row,
+        month:
+          dateField === 'completion' && row.orderCompletedAt
+            ? productionDay(new Date(row.orderCompletedAt)).slice(0, 7)
+            : row.month,
+      };
     });
   }
 
@@ -741,10 +770,14 @@ export class DashboardService {
     const completedAt = item.productionEnd;
     const isClosed = ['COMPLETED', 'CANCELED'].includes(item.status);
     const reference = completedAt ?? new Date();
-    const delayDays = Math.max(0, businessDaysBetween(due, reference));
+    const localDue = dateOnlyInLocalTime(due);
+    const delayDays =
+      item.status === 'COMPLETED' && !completedAt
+        ? 0
+        : Math.max(0, businessDaysBetween(localDue, reference));
     const isLate =
       item.status === 'COMPLETED' ? delayDays > 0 : !isClosed && delayDays > 0;
-    const isOverdue = !isClosed && due < new Date();
+    const isOverdue = !isClosed && localDue < new Date();
     return {
       id: item.id,
       orderId: item.orderId,
@@ -767,10 +800,14 @@ export class DashboardService {
       releaseDate: item.order.releaseDate.toISOString(),
       dueDate: due.toISOString(),
       completedAt: completedAt?.toISOString() ?? null,
+      orderCompletedAt: item.order.completedAt?.toISOString() ?? null,
       month: due.toISOString().slice(0, 7),
       status: item.status,
       outsourced: item.outsourced,
-      deadlineStatus: deadlineStatus(due, completedAt),
+      deadlineStatus:
+        item.status === 'COMPLETED' && !completedAt
+          ? 'COMPLETED'
+          : deadlineStatus(localDue, completedAt),
       billingStatus: billingStatus(quantity, billedQuantity),
       delayDays,
       isLate,
@@ -798,7 +835,9 @@ export class DashboardService {
       case 'pending':
         return row.pendingQuantity > 0;
       case 'ontime':
-        return row.status === 'COMPLETED' && !row.isLate;
+        return (
+          row.status === 'COMPLETED' && row.completedAt !== null && !row.isLate
+        );
       case 'outsourced':
         return row.outsourced;
       case 'completed':
