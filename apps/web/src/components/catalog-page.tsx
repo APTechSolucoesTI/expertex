@@ -61,7 +61,7 @@ type CatalogItem = {
   description?: string;
   category?: string;
   type?: string;
-  usage?: "COMMON" | "CURTAIN" | "BLIND";
+  usage?: "COMMON" | "CURTAIN" | "BLIND" | "HARDWARE";
   unit?: string;
   defaultLeadDays?: number;
   notes?: string;
@@ -83,7 +83,7 @@ type CatalogForm = {
   description: string;
   category: "CURTAIN" | "BLIND" | "HARDWARE";
   type: "FABRIC" | "RAIL" | "ROD" | "COMPONENT" | "OTHER";
-  usage: "COMMON" | "CURTAIN" | "BLIND";
+  usage: "COMMON" | "CURTAIN" | "BLIND" | "HARDWARE";
   unit: string;
   defaultLeadDays?: number;
   notes: string;
@@ -374,6 +374,7 @@ const usageLabels = {
   COMMON: "Uso comum",
   CURTAIN: "Cortinas",
   BLIND: "Persianas",
+  HARDWARE: "Ferragens",
 };
 const usageOptions = Object.entries(usageLabels).map(([value, label]) => ({
   value,
@@ -573,7 +574,7 @@ function CatalogDialog({
                 options={usageOptions}
               />
               <p className="text-xs text-muted-foreground">
-                Uso comum fica disponível para cortinas e persianas.
+                Uso comum fica disponível para cortinas, persianas e ferragens.
                 Reclassificar não altera os materiais já associados às OPs.
               </p>
             </Field>

@@ -1,0 +1,1 @@
+ALTER TYPE "MaterialUsage" ADD VALUE 'HARDWARE';

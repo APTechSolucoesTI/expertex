@@ -208,6 +208,7 @@ enum MaterialUsage {
   COMMON
   CURTAIN
   BLIND
+  HARDWARE
 }
 
 model Material {

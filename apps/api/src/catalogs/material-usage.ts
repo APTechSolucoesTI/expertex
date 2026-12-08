@@ -4,10 +4,7 @@ export function materialUsageFilter(
   usage?: MaterialUsage,
   category?: ProductCategory,
 ): Prisma.MaterialWhereInput {
-  if (category)
-    return category === 'CURTAIN' || category === 'BLIND'
-      ? { usage: { in: ['COMMON', category] } }
-      : { usage: 'COMMON' };
+  if (category) return { usage: { in: ['COMMON', category] } };
   return usage ? { usage } : {};
 }
 export function compatibleMaterialUsage(

@@ -31,7 +31,7 @@ const mats = [];
 const products = [];
 let order;
 try {
-  for (const usage of ['CURTAIN', 'BLIND', 'COMMON'])
+  for (const usage of ['CURTAIN', 'BLIND', 'COMMON', 'HARDWARE'])
     mats.push(
       await api('/materials', 'POST', {
         code: prefix + '-' + usage,
@@ -50,7 +50,7 @@ try {
     'CURTAIN',
     'PATCH parcial deve preservar a aplicação',
   );
-  for (const category of ['CURTAIN', 'BLIND'])
+  for (const category of ['CURTAIN', 'BLIND', 'HARDWARE'])
     products.push(
       await api('/products', 'POST', {
         description: prefix + ' ' + category,
@@ -59,7 +59,7 @@ try {
         active: true,
       }),
     );
-  for (const usage of ['CURTAIN', 'BLIND', 'COMMON']) {
+  for (const usage of ['CURTAIN', 'BLIND', 'COMMON', 'HARDWARE']) {
     const list = await api(
       '/materials?search=' + prefix + '&materialUsage=' + usage,
     );
