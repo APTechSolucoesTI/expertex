@@ -17,8 +17,12 @@ type CatalogRecord = {
   tradeName?: string;
   description?: string;
   unit?: string;
+  category?: string;
 };
-export type CatalogOption = ComboboxOption & { unit?: string };
+export type CatalogOption = ComboboxOption & {
+  unit?: string;
+  category?: string;
+};
 const labels: Record<CatalogResource, string> = {
   customers: "Cliente",
   products: "Produto",
@@ -37,6 +41,7 @@ export function CatalogPicker({
   endpoint,
   productId,
   disabled,
+  category,
 }: {
   resource: CatalogResource;
   value: string;
@@ -49,6 +54,7 @@ export function CatalogPicker({
   endpoint?: string;
   productId?: string;
   disabled?: boolean;
+  category?: string;
 }) {
   const loadOptions: SelectLoader<CatalogOption> = async (
     search,
@@ -62,6 +68,7 @@ export function CatalogPicker({
     });
     if (resource === "materials" && productId)
       params.set("productId", productId);
+    if (resource === "products" && category) params.set("category", category);
     const result = await api<ListResult<CatalogRecord>>(
       `${endpoint ?? `/${resource}`}?${params}`,
       { signal },
@@ -75,6 +82,7 @@ export function CatalogPicker({
           .filter(Boolean)
           .join(" · "),
         unit: item.unit,
+        category: item.category,
       })),
     };
   };
@@ -82,8 +90,8 @@ export function CatalogPicker({
     <SearchableSelect
       label={label}
       queryKey={
-        productId
-          ? `${endpoint ?? resource}:${productId}`
+        productId || category
+          ? `${endpoint ?? resource}:${productId ?? category}`
           : (endpoint ?? resource)
       }
       disabled={disabled}

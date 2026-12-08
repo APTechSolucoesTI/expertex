@@ -6,7 +6,7 @@ export function invalidateOrderViews(client: QueryClient) {
   return client.invalidateQueries({
     predicate: ({ queryKey }) =>
       typeof queryKey[0] === "string" &&
-      /^(order|orders|pcp|dashboard)/.test(queryKey[0]),
+      /^(order|orders|pcp|dashboard|reports)/.test(queryKey[0]),
   });
 }
 

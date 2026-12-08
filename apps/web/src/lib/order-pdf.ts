@@ -3,6 +3,7 @@ import { formatCurrency, formatDate, formatNumber } from "@/lib/api";
 import type { Order } from "@/lib/types";
 import { getItemTotal } from "@expertex/shared";
 import { createExpertexPdf } from "@/lib/pdf-report";
+import { formatOrderQuantity } from "@/lib/order-quantity";
 
 type OrderPdfOptions = {
   includeFinancial: boolean;
@@ -41,7 +42,7 @@ export async function generateOrderPdf(order: Order, options: OrderPdfOptions) {
 
   report.section(
     "Itens da ordem",
-    `${order.items.length} item(ns) · ${formatNumber(order.totalQuantity, 2)} unidades`,
+    `${order.items.length} item(ns) · ${formatOrderQuantity(order)}`,
   );
   report.table(
     [
@@ -54,8 +55,8 @@ export async function generateOrderPdf(order: Order, options: OrderPdfOptions) {
     ],
     order.items.map((item) => [
       item.product.sku,
-      item.product.description,
-      formatNumber(item.quantity, 2),
+      `${item.product.description}${item.parentItemId ? ` · vinculado a ${order.items.find((parent) => parent.id === item.parentItemId)?.product.description ?? "cortina/persiana"}` : ""}`,
+      `${formatNumber(item.quantity, 3)} ${item.unit ?? item.product.unit ?? "UN"}`,
       formatDate(item.dueDate || order.dueDate),
       getDomainLabel(item.status),
       item.outsourcing?.thirdParty

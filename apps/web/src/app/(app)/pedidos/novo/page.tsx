@@ -30,6 +30,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { SearchableSelect } from "@/components/searchable-select";
 type OrderForm = {
   number: string;
   customerId: string;
@@ -38,6 +39,10 @@ type OrderForm = {
   notes: string;
   totalValue?: number;
   items: Array<{
+    clientId: string;
+    parentClientId?: string | null;
+    productCategory?: string;
+    productLabel?: string;
     productId: string;
     quantity: number;
     unitValue: number;
@@ -68,6 +73,7 @@ export default function NewOrderPage() {
       notes: "",
       items: [
         {
+          clientId: crypto.randomUUID(),
           productId: "",
           quantity: 1,
           unitValue: 0,
@@ -325,7 +331,7 @@ export default function NewOrderPage() {
             )}
           </CardContent>
         </Card>
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-xl font-semibold">Itens da produção</h2>
             <p className="text-sm text-muted-foreground">
@@ -337,6 +343,7 @@ export default function NewOrderPage() {
             variant="outline"
             onClick={() =>
               items.append({
+                clientId: crypto.randomUUID(),
                 productId: "",
                 quantity: 1,
                 unitValue: 0,
@@ -351,13 +358,54 @@ export default function NewOrderPage() {
             <Plus className="size-4" />
             Adicionar item
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() =>
+              items.append({
+                clientId: crypto.randomUUID(),
+                productId: "",
+                productCategory: "HARDWARE",
+                quantity: 1,
+                unitValue: 0,
+                lineTotal: 0,
+                outsourced,
+                thirdPartyId,
+                notes: "",
+                materials: [],
+              })
+            }
+          >
+            <Plus className="size-4" /> Adicionar ferragem avulsa
+          </Button>
         </div>
         {items.fields.map((item, index) => (
           <OrderItemForm
             key={item.id}
             index={index}
             form={form}
-            remove={() => items.remove(index)}
+            remove={() => {
+              form.getValues("items").forEach((row, rowIndex) => {
+                if (row.parentClientId === item.clientId)
+                  form.setValue(`items.${rowIndex}.parentClientId`, null);
+              });
+              items.remove(index);
+            }}
+            addHardware={() =>
+              items.append({
+                clientId: crypto.randomUUID(),
+                parentClientId: item.clientId,
+                productId: "",
+                productCategory: "HARDWARE",
+                quantity: 1,
+                unitValue: 0,
+                lineTotal: 0,
+                outsourced,
+                thirdPartyId,
+                notes: "",
+                materials: [],
+              })
+            }
             canRemove={items.fields.length > 1}
             canSetFinancial={canSetFinancial}
           />
@@ -405,22 +453,50 @@ function OrderItemForm({
   remove,
   canRemove,
   canSetFinancial,
+  addHardware,
 }: {
   index: number;
   form: UseFormReturn<OrderForm>;
   remove: () => void;
   canRemove: boolean;
   canSetFinancial: boolean;
+  addHardware: () => void;
 }) {
   const links = useFieldArray({
     control: form.control,
     name: `items.${index}.materials`,
   });
+  const category = form.watch(`items.${index}.productCategory`);
+  const isHardware = category === "HARDWARE";
+  const parentOptions = form.watch("items").flatMap((item, itemIndex) =>
+    ["CURTAIN", "BLIND"].includes(item.productCategory ?? "") &&
+    itemIndex !== index
+      ? [
+          {
+            value: item.clientId,
+            label: `Item ${itemIndex + 1} · ${item.productLabel ?? "Cortina/persiana"}`,
+          },
+        ]
+      : [],
+  );
 
   return (
     <Card className="shadow-card">
-      <CardHeader className="flex-row items-center justify-between">
-        <CardTitle className="text-base">Item {index + 1}</CardTitle>
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2">
+        <CardTitle className="text-base">
+          {isHardware ? "Ferragem" : "Item"} {index + 1}
+        </CardTitle>
+        {!isHardware && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={addHardware}
+            disabled={!form.watch(`items.${index}.productId`)}
+          >
+            <Plus className="size-4" /> Adicionar trilho ou varão
+          </Button>
+        )}
         <Button
           type="button"
           variant="ghost"
@@ -444,17 +520,35 @@ function OrderItemForm({
               render={({ field }) => (
                 <CatalogPicker
                   resource="products"
+                  category={isHardware ? "HARDWARE" : undefined}
                   label={`Produto do item ${index + 1}`}
                   value={field.value}
                   onValueChange={field.onChange}
+                  onSelectOption={(product) => {
+                    form.setValue(
+                      `items.${index}.productCategory`,
+                      product.category,
+                    );
+                    form.setValue(`items.${index}.productLabel`, product.label);
+                    if (product.category !== "HARDWARE")
+                      form.setValue(`items.${index}.parentClientId`, null);
+                  }}
                   onBlur={field.onBlur}
                   invalid={!!form.formState.errors.items?.[index]?.productId}
                 />
               )}
             />
           </Field>
-          <Field label="Quantidade">
+          <Field
+            label={isHardware ? "Metragem total (m)" : "Quantidade"}
+            error={form.formState.errors.items?.[index]?.quantity?.message}
+          >
             <Input
+              aria-label={
+                isHardware
+                  ? `Metragem total da ferragem ${index + 1}`
+                  : `Quantidade do item ${index + 1}`
+              }
               type="number"
               min="0.001"
               step="0.001"
@@ -462,6 +556,11 @@ function OrderItemForm({
                 valueAsNumber: true,
               })}
             />
+            {isHardware && (
+              <p className="text-xs text-muted-foreground">
+                Informe a metragem total deste modelo, já somada.
+              </p>
+            )}
           </Field>
           <Field label="Prazo específico">
             <Input type="date" {...form.register(`items.${index}.dueDate`)} />
@@ -486,6 +585,32 @@ function OrderItemForm({
             </Field>
           )}
         </div>
+        {isHardware && (
+          <Field
+            label="Vincular a uma cortina ou persiana"
+            error={
+              form.formState.errors.items?.[index]?.parentClientId?.message
+            }
+          >
+            <SearchableSelect
+              label={`Vínculo da ferragem ${index + 1}`}
+              value={
+                form.watch(`items.${index}.parentClientId`) ?? "STANDALONE"
+              }
+              onValueChange={(value) =>
+                form.setValue(
+                  `items.${index}.parentClientId`,
+                  value === "STANDALONE" ? null : value,
+                  { shouldDirty: true },
+                )
+              }
+              options={[
+                { value: "STANDALONE", label: "Ferragem avulsa" },
+                ...parentOptions,
+              ]}
+            />
+          </Field>
+        )}
         <Field label="Observação do item">
           <Input {...form.register(`items.${index}.notes`)} />
         </Field>

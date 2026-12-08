@@ -269,6 +269,8 @@ model OrderItem {
   id              String              @id @default(uuid()) @db.Uuid
   orderId         String              @map("order_id") @db.Uuid
   productId       String              @map("product_id") @db.Uuid
+  parentItemId    String?             @map("parent_item_id") @db.Uuid
+  unit            String?             @db.VarChar(20)
   quantity        Decimal             @db.Decimal(12, 3)
   unitValue       Decimal             @map("unit_value") @db.Decimal(14, 2)
   lineTotal       Decimal?            @map("line_total") @db.Decimal(14, 2)
@@ -283,12 +285,15 @@ model OrderItem {
   updatedAt       DateTime            @updatedAt @map("updated_at") @db.Timestamptz(3)
   order           Order               @relation(fields: [orderId], references: [id], onDelete: Cascade)
   product         Product             @relation(fields: [productId], references: [id])
+  parentItem      OrderItem?          @relation("ItemHardware", fields: [parentItemId], references: [id], onDelete: Restrict)
+  hardwareItems   OrderItem[]         @relation("ItemHardware")
   materials       OrderItemMaterial[]
   events          ProductionEvent[]
   billingEntries  BillingEntry[]
   outsourcing     Outsourcing?
 
   @@index([orderId])
+  @@index([parentItemId])
   @@index([productId, status])
   @@index([status, dueDate])
   @@index([productionEnd])

@@ -5,7 +5,9 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import { OperationalStatus, Prisma } from '@prisma/client';
+import { OperationalStatus, Prisma, ProductCategory } from '@prisma/client';
+import { randomUUID } from 'node:crypto';
+import { validateHardwareLinks } from './hardware';
 import {
   productionStage,
   orderProductionStage,
@@ -40,6 +42,8 @@ type OrderInput = {
   totalValue?: number;
   distributeTotal?: boolean;
   items: Array<{
+    clientId?: string;
+    parentClientId?: string | null;
     productId: string;
     quantity: number;
     unitValue: number;
@@ -151,12 +155,19 @@ export class OrdersService {
     if (resource === 'products') {
       const where = {
         active: true,
+        ...(query.category ? { category: query.category } : {}),
         OR: [{ description: search }, { sku: search }],
       };
       const [items, total] = await this.prisma.$transaction([
         this.prisma.product.findMany({
           where,
-          select: { id: true, description: true, sku: true, unit: true },
+          select: {
+            id: true,
+            description: true,
+            sku: true,
+            unit: true,
+            category: true,
+          },
           orderBy: [{ description: 'asc' }, { id: 'asc' }],
           skip,
           take: query.pageSize,
@@ -203,8 +214,11 @@ export class OrdersService {
       )
     )
       throw new BadRequestException('Etapa de produção inválida.');
-    const from = query.from ? new Date(`${query.from}T00:00:00`) : undefined;
-    const to = query.to ? new Date(`${query.to}T23:59:59.999`) : undefined;
+    const from = query.from ? new Date(`${query.from}T00:00:00Z`) : undefined;
+    const to = query.to ? new Date(`${query.to}T00:00:00Z`) : undefined;
+    const categoryFilter: Prisma.OrderItemWhereInput = query.category
+      ? { product: { category: query.category } }
+      : {};
     const dueDateFilter: Prisma.DateTimeFilter = {
       ...(from ? { gte: from } : {}),
       ...(to ? { lte: to } : {}),
@@ -237,14 +251,14 @@ export class OrdersService {
     if (query.view === 'production')
       conditions.push({
         items: {
-          none: { outsourced: true },
-          some: { status: { not: 'CANCELED' } },
+          none: { ...categoryFilter, outsourced: true },
+          some: { ...categoryFilter, status: { not: 'CANCELED' } },
         },
       });
     if (query.view === 'third-parties')
       conditions.push(
-        { items: { some: { outsourced: true } } },
-        { items: { some: { status: { not: 'CANCELED' } } } },
+        { items: { some: { ...categoryFilter, outsourced: true } } },
+        { items: { some: { ...categoryFilter, status: { not: 'CANCELED' } } } },
       );
     if (query.view === 'canceled')
       conditions.push({ items: { every: { status: 'CANCELED' }, some: {} } });
@@ -252,14 +266,26 @@ export class OrdersService {
       conditions.push({ items: { some: { status: { not: 'CANCELED' } } } });
     if (from || to) {
       conditions.push(
-        query.view === 'calendar'
+        query.view === 'calendar' && !query.category
           ? { dueDate: dueDateFilter }
-          : {
-              OR: [
-                { dueDate: dueDateFilter },
-                { items: { some: { dueDate: dueDateFilter } } },
-              ],
-            },
+          : query.view === 'calendar'
+            ? {
+                items: {
+                  some: {
+                    ...categoryFilter,
+                    OR: [
+                      { dueDate: dueDateFilter },
+                      { dueDate: null, order: { dueDate: dueDateFilter } },
+                    ],
+                  },
+                },
+              }
+            : {
+                OR: [
+                  { dueDate: dueDateFilter },
+                  { items: { some: { dueDate: dueDateFilter } } },
+                ],
+              },
       );
     }
     if (query.search) {
@@ -302,6 +328,7 @@ export class OrdersService {
               items: {
                 every: {
                   OR: [
+                    ...(query.category ? [{ NOT: categoryFilter }] : []),
                     { status: 'CANCELED' },
                     {
                       status: 'COMPLETED',
@@ -316,6 +343,7 @@ export class OrdersService {
                   ],
                 },
                 some: {
+                  ...categoryFilter,
                   status: 'COMPLETED',
                   ...(stage === 'COMPLETED'
                     ? {
@@ -335,8 +363,8 @@ export class OrdersService {
                 : [];
           return {
             items: {
-              some: { status: stage as OperationalStatus },
-              none: { status: { in: earlier } },
+              some: { ...categoryFilter, status: stage as OperationalStatus },
+              none: { ...categoryFilter, status: { in: earlier } },
             },
           };
         }),
@@ -377,15 +405,35 @@ export class OrdersService {
     ]);
     return {
       items: orders.map((order) => {
-        const decorated = this.decorate(order, canViewFinancial);
+        const allItems = order.items;
+        const selected = categoryView(allItems, query.category);
+        const partial = selected.length !== allItems.length;
+        const decorated = this.decorate(
+          { ...order, items: selected },
+          canViewFinancial,
+        );
         if (!query.category) return decorated;
-        const items = categoryView(decorated.items, query.category);
-        const partial = items.length !== decorated.items.length;
+        const items = decorated.items;
         return {
           ...decorated,
           items,
+          ...(query.view === 'calendar'
+            ? {
+                dueDate:
+                  selected
+                    .map((item) => item.dueDate ?? order.dueDate)
+                    .filter(
+                      (date) => (!from || date >= from) && (!to || date <= to),
+                    )
+                    .sort((a, b) => a.getTime() - b.getTime())[0] ??
+                  order.dueDate,
+              }
+            : {}),
           categoryScope: query.category,
           partialCategoryView: partial,
+          overallStatus: aggregateOrderStatus(
+            allItems.map((item) => item.status),
+          ),
           totalQuantity: items.reduce((sum, item) => sum + item.quantity, 0),
           // Um total fixo da OP não pertence a uma categoria sem regra de rateio.
           totalValue:
@@ -515,7 +563,7 @@ export class OrdersService {
     const createdId = await this.prisma.$transaction(async (tx) => {
       const products = await tx.product.findMany({
         where: { id: { in: data.items.map((item) => item.productId) } },
-        select: { id: true, category: true },
+        select: { id: true, category: true, unit: true },
       });
       const materials = await tx.material.findMany({
         where: {
@@ -527,6 +575,30 @@ export class OrdersService {
         },
         select: { id: true, usage: true, active: true },
       });
+      const itemIds = data.items.map(() => randomUUID());
+      const clientIds = new Map(
+        data.items.flatMap((item, index) =>
+          item.clientId ? [[item.clientId, itemIds[index]] as const] : [],
+        ),
+      );
+      const hardwareLinks = data.items.map((item, index) => ({
+        id: itemIds[index],
+        category:
+          products.find((product) => product.id === item.productId)?.category ??
+          '',
+        parentItemId: item.parentClientId
+          ? clientIds.get(item.parentClientId)
+          : null,
+      }));
+      if (
+        data.items.some(
+          (item) => item.parentClientId && !clientIds.has(item.parentClientId),
+        )
+      )
+        throw new BadRequestException(
+          'Selecione um item desta OP para vincular a ferragem.',
+        );
+      validateHardwareLinks(hardwareLinks);
       for (const item of data.items) {
         const product = products.find((row) => row.id === item.productId);
         if (!product) throw new BadRequestException('Produto não encontrado.');
@@ -554,6 +626,12 @@ export class OrdersService {
           updatedById: userId,
           items: {
             create: data.items.map((item, index) => ({
+              id: itemIds[index],
+              unit:
+                products.find((product) => product.id === item.productId)
+                  ?.category === 'HARDWARE'
+                  ? 'M'
+                  : null,
               productId: item.productId,
               quantity: item.quantity,
               unitValue: itemUnitValues[index],
@@ -585,6 +663,11 @@ export class OrdersService {
         },
         include: detailInclude,
       });
+      for (const link of hardwareLinks.filter((link) => link.parentItemId))
+        await tx.orderItem.update({
+          where: { id: link.id },
+          data: { parentItemId: link.parentItemId },
+        });
       await tx.productionEvent.createMany({
         data: created.items.map((item) => ({
           orderItemId: item.id,
@@ -626,15 +709,32 @@ export class OrdersService {
             throw new ConflictException(
               'Esta ordem foi alterada por outra pessoa. Feche a edição, atualize a página e tente novamente.',
             );
+          const newItems = data.items.filter((item) => item.newHardware);
           if (
-            current.items.length !== data.items.length ||
+            current.items.some(
+              (existing) =>
+                !data.items.some(
+                  (item) => item.id === existing.id && !item.newHardware,
+                ),
+            ) ||
             data.items.some(
               (item) =>
+                !item.newHardware &&
                 !current.items.some((existing) => existing.id === item.id),
+            ) ||
+            newItems.some((item) =>
+              current.items.some((existing) => existing.id === item.id),
             )
           )
             throw new BadRequestException(
               'A edição deve manter os itens existentes desta ordem.',
+            );
+          if (
+            newItems.length &&
+            current.items.every((item) => item.status === 'CANCELED')
+          )
+            throw new BadRequestException(
+              'Uma OP cancelada não pode receber novas ferragens.',
             );
 
           if (
@@ -663,21 +763,38 @@ export class OrdersService {
             where: { id: { in: materialIds } },
             select: { id: true, active: true, usage: true },
           });
+          validateHardwareLinks(
+            data.items.map((item) => ({
+              id: item.id,
+              category:
+                products.find((product) => product.id === item.productId)
+                  ?.category ?? '',
+              parentItemId:
+                item.parentItemId === undefined
+                  ? current.items.find((existing) => existing.id === item.id)
+                      ?.parentItemId
+                  : item.parentItemId,
+            })),
+          );
           for (const item of data.items) {
-            const existing = current.items.find((row) => row.id === item.id)!;
+            const existing = current.items.find((row) => row.id === item.id);
             const product = products.find((row) => row.id === item.productId);
             if (
               !product ||
-              (!product.active && existing.productId !== item.productId)
+              (!product.active && existing?.productId !== item.productId)
             )
               throw new BadRequestException('Selecione um produto ativo.');
-            if (Number(existing.billedQuantity) > item.quantity)
+            if (item.newHardware && product.category !== 'HARDWARE')
+              throw new BadRequestException(
+                'Somente ferragens podem ser acrescentadas nesta edição.',
+              );
+            if (Number(existing?.billedQuantity ?? 0) > item.quantity)
               throw new BadRequestException(
                 'A quantidade não pode ser menor que a já faturada.',
               );
             if (
-              Number(existing.billedQuantity) > 0 &&
-              existing.productId !== item.productId
+              Number(existing?.billedQuantity ?? 0) > 0 &&
+              existing?.productId !== item.productId
             )
               throw new BadRequestException(
                 'Não é possível trocar o produto de um item já faturado.',
@@ -689,13 +806,13 @@ export class OrdersService {
               if (
                 !material ||
                 (!material.active &&
-                  !existing.materials.some(
+                  !existing?.materials.some(
                     (row) => row.materialId === link.materialId,
                   ))
               )
                 throw new BadRequestException('Selecione materiais ativos.');
               const historical =
-                existing.productId === item.productId &&
+                existing?.productId === item.productId &&
                 existing.materials.some(
                   (row) => row.materialId === link.materialId,
                 );
@@ -716,6 +833,8 @@ export class OrdersService {
             notes: current.notes,
             items: current.items.map((item) => ({
               id: item.id,
+              parentItemId: item.parentItemId,
+              unit: item.unit,
               thirdPartyId: item.outsourcing?.thirdPartyId ?? null,
               productId: item.productId,
               quantity: Number(item.quantity),
@@ -762,10 +881,65 @@ export class OrdersService {
             select: { id: true, updatedAt: true },
           });
           for (const item of data.items) {
+            if (item.newHardware) {
+              const outsourcing = current.items.find(
+                (existing) =>
+                  existing.outsourced && existing.status !== 'CANCELED',
+              )?.outsourcing;
+              await tx.orderItem.create({
+                data: {
+                  id: item.id,
+                  orderId: id,
+                  productId: item.productId,
+                  parentItemId: item.parentItemId,
+                  quantity: item.quantity,
+                  unit: 'M',
+                  unitValue: 0,
+                  lineTotal: 0,
+                  dueDate: item.dueDate
+                    ? new Date(`${item.dueDate}T00:00:00Z`)
+                    : new Date(`${data.dueDate}T00:00:00Z`),
+                  notes: item.notes || null,
+                  status: outsourcing ? 'OUTSOURCED' : 'RELEASED',
+                  outsourced: !!outsourcing,
+                  ...(outsourcing
+                    ? {
+                        outsourcing: {
+                          create: {
+                            thirdPartyId:
+                              thirdParty?.id ?? outsourcing.thirdPartyId,
+                            supplier: thirdParty?.name ?? outsourcing.supplier,
+                            stage: 'CUTTING',
+                          },
+                        },
+                      }
+                    : {}),
+                  materials: { create: item.materials },
+                },
+              });
+              await tx.productionEvent.create({
+                data: {
+                  orderItemId: item.id,
+                  newStatus: outsourcing ? 'OUTSOURCED' : 'RELEASED',
+                  userId,
+                  note: 'Ferragem acrescentada à OP',
+                },
+              });
+              continue;
+            }
             await tx.orderItem.update({
               where: { id: item.id },
               data: {
                 productId: item.productId,
+                parentItemId: item.parentItemId,
+                unit:
+                  current.items.find((existing) => existing.id === item.id)
+                    ?.productId === item.productId
+                    ? undefined
+                    : products.find((product) => product.id === item.productId)
+                          ?.category === 'HARDWARE'
+                      ? 'M'
+                      : null,
                 quantity: item.quantity,
                 dueDate: item.dueDate
                   ? new Date(`${item.dueDate}T00:00:00Z`)
@@ -849,11 +1023,11 @@ export class OrdersService {
     }
     const item = await this.prisma.orderItem.findUnique({
       where: { id: itemId },
-      include: { outsourcing: true },
+      include: { outsourcing: true, product: { select: { category: true } } },
     });
     if (!item) throw new NotFoundException('Item não encontrado.');
     if (item.outsourced && next === 'COMPLETED')
-      return this.receive(item.orderId, userId);
+      return this.receive(item.orderId, userId, item.product.category, item.id);
     if (item.outsourced && next === 'IN_PRODUCTION')
       throw new BadRequestException(
         'Ordens terceirizadas são acompanhadas na aba Terceiros.',
@@ -938,6 +1112,7 @@ export class OrdersService {
     id: string,
     next: 'RELEASED' | 'IN_PRODUCTION' | 'COMPLETED',
     userId?: string,
+    category?: ProductCategory,
   ) {
     try {
       return await this.prisma.$transaction(
@@ -945,14 +1120,16 @@ export class OrdersService {
           await this.lockMaterialHold(tx, id);
           const order = await tx.order.findFirst({
             where: { id, archivedAt: null },
-            include: { items: true },
+            include: {
+              items: { include: { product: { select: { category: true } } } },
+            },
           });
           if (!order) throw new NotFoundException('Ordem não encontrada.');
           if (order.materialHoldReason)
             throw new BadRequestException(
               'Retome a OP antes de alterar sua etapa.',
             );
-          const active = order.items.filter(
+          const active = categoryView(order.items, category).filter(
             (item) => item.status !== 'CANCELED',
           );
           if (!active.length || active.some((item) => item.outsourced))
@@ -1020,6 +1197,7 @@ export class OrdersService {
               oldValue: { stage: current },
               newValue: {
                 stage: next,
+                category: category ?? 'ALL',
                 note: 'Itens adiantados e cancelados foram preservados.',
               },
             },
@@ -1125,23 +1303,28 @@ export class OrdersService {
     id: string,
     stage: 'CUTTING' | 'SENT',
     userId?: string,
+    category?: ProductCategory,
   ) {
     return this.prisma.$transaction(async (tx) => {
       await this.lockMaterialHold(tx, id);
       const order = await tx.order.findFirst({
         where: { id, archivedAt: null },
-        include: { items: { include: { outsourcing: true } } },
+        include: {
+          items: {
+            include: {
+              outsourcing: true,
+              product: { select: { category: true } },
+            },
+          },
+        },
       });
       if (!order) throw new NotFoundException('Ordem não encontrada.');
-      const active = order.items.filter((item) => item.status !== 'CANCELED');
+      const active = categoryView(order.items, category).filter(
+        (item) => item.status !== 'CANCELED' && item.status !== 'COMPLETED',
+      );
       if (
         !active.length ||
-        active.some(
-          (item) =>
-            !item.outsourced ||
-            !item.outsourcing ||
-            item.status === 'COMPLETED',
-        ) ||
+        active.some((item) => !item.outsourced || !item.outsourcing) ||
         active.every((item) => item.billedQuantity.gte(item.quantity))
       )
         throw new BadRequestException(
@@ -1166,22 +1349,36 @@ export class OrdersService {
             stage: item.outsourcing!.stage,
             sentAt: item.outsourcing!.sentAt,
           })),
-          newValue: { stage },
+          newValue: { stage, category: category ?? 'ALL' },
         },
       });
       return { id, stage };
     });
   }
 
-  async receive(id: string, userId?: string) {
+  async receive(
+    id: string,
+    userId?: string,
+    category?: ProductCategory,
+    itemId?: string,
+  ) {
     return this.prisma.$transaction(async (tx) => {
       await this.lockMaterialHold(tx, id);
       const order = await tx.order.findFirst({
         where: { id, archivedAt: null },
-        include: { items: { include: { outsourcing: true } } },
+        include: {
+          items: {
+            include: {
+              outsourcing: true,
+              product: { select: { category: true } },
+            },
+          },
+        },
       });
       if (!order) throw new NotFoundException('Ordem não encontrada.');
-      const active = order.items.filter((item) => item.status !== 'CANCELED');
+      const active = categoryView(order.items, category).filter(
+        (item) => item.status !== 'CANCELED' && (!itemId || item.id === itemId),
+      );
       if (
         !active.length ||
         !active.some((item) => item.outsourced) ||
@@ -1222,7 +1419,10 @@ export class OrdersService {
           action: 'RECEIVE_OUTSOURCING',
           entity: 'Order',
           entityId: id,
-          newValue: { returnedAt: now.toISOString() },
+          newValue: {
+            returnedAt: now.toISOString(),
+            category: category ?? 'ALL',
+          },
         },
       });
       return { id, stage: 'RECEIVED' };
@@ -1382,9 +1582,10 @@ export class OrdersService {
     });
     return order;
   }
-  private decorate<
-    T extends Prisma.OrderGetPayload<{ include: typeof detailInclude }>,
-  >(order: T, canViewFinancial: boolean) {
+  private decorate(
+    order: Prisma.OrderGetPayload<{ include: typeof detailInclude }>,
+    canViewFinancial: boolean,
+  ) {
     const now = new Date();
     const items = order.items.map((item) => {
       const dueDate = dateOnlyInLocalTime(item.dueDate ?? order.dueDate);
@@ -1397,6 +1598,7 @@ export class OrdersService {
           : null;
       return {
         ...item,
+        product: { ...item.product, unit: item.unit ?? item.product.unit },
         dueDate: item.dueDate ?? order.dueDate,
         quantity: Number(item.quantity),
         unitValue:

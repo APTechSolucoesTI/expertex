@@ -29,6 +29,7 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { SearchableSelect } from "@/components/searchable-select";
 
 export function OrderEditButton({
   order,
@@ -128,6 +129,7 @@ function OrderEditDialog({
           ?.thirdParty?.id ?? "",
       items: order.items.map((item) => ({
         id: item.id,
+        parentItemId: item.parentItemId ?? null,
         productId: item.product.id,
         quantity: item.quantity,
         dueDate: item.dueDate?.slice(0, 10) ?? "",
@@ -140,6 +142,22 @@ function OrderEditDialog({
       })),
     },
   });
+  const itemFields = useFieldArray({
+    control: form.control,
+    name: "items",
+    keyName: "formKey",
+  });
+  const addHardware = (parentItemId?: string) =>
+    itemFields.append({
+      id: crypto.randomUUID(),
+      newHardware: true,
+      parentItemId: parentItemId ?? null,
+      productId: "",
+      quantity: 1,
+      dueDate: "",
+      notes: "",
+      materials: [],
+    });
   const [error, setError] = useState("");
   const pending = form.formState.isSubmitting;
   const errors = form.formState.errors;
@@ -306,12 +324,26 @@ function OrderEditDialog({
                   </p>
                 </section>
               )}
-              {order.items.map((item, index) => (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => addHardware()}
+              >
+                <Plus className="size-4" /> Adicionar ferragem avulsa
+              </Button>
+              {itemFields.fields.map((field, index) => (
                 <EditOrderItem
-                  key={item.id}
+                  key={field.formKey}
                   index={index}
-                  item={item}
+                  item={order.items.find((item) => item.id === field.id)}
                   form={form}
+                  order={order}
+                  addHardware={() => addHardware(field.id)}
+                  removeNew={
+                    field.newHardware
+                      ? () => itemFields.remove(index)
+                      : undefined
+                  }
                 />
               ))}
               <p className="text-xs text-muted-foreground">
@@ -361,27 +393,55 @@ function EditOrderItem({
   item,
   index,
   form,
+  order,
+  addHardware,
+  removeNew,
 }: {
-  item: OrderItem;
+  item?: OrderItem;
   index: number;
   form: UseFormReturn<OrderEditInput>;
+  order: Order;
+  addHardware: () => void;
+  removeNew?: () => void;
 }) {
   const links = useFieldArray({
     control: form.control,
     name: `items.${index}.materials`,
   });
   const errors = form.formState.errors.items?.[index];
+  const [selectedCategory, setSelectedCategory] = useState(
+    item?.product.category,
+  );
+  const isHardware = !!removeNew || selectedCategory === "HARDWARE";
   return (
     <section
       className="space-y-4 rounded-lg border p-4"
       aria-label={`Editar item ${index + 1}`}
     >
-      <h2 className="text-sm font-semibold">
-        Item {index + 1}{" "}
-        <span className="ml-2 font-mono text-xs text-muted-foreground">
-          {item.product.sku}
-        </span>
-      </h2>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">
+          {isHardware ? "Ferragem" : "Item"} {index + 1}{" "}
+          <span className="ml-2 font-mono text-xs text-muted-foreground">
+            {item?.product.sku}
+          </span>
+        </h2>
+        {removeNew ? (
+          <Button type="button" size="sm" variant="ghost" onClick={removeNew}>
+            <Trash2 className="size-4" /> Remover ferragem
+          </Button>
+        ) : (
+          !isHardware && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={addHardware}
+            >
+              <Plus className="size-4" /> Adicionar trilho ou varão
+            </Button>
+          )
+        )}
+      </div>
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_1fr]">
         <EditField label="Produto" error={errors?.productId?.message}>
           <Controller
@@ -390,24 +450,40 @@ function EditOrderItem({
             render={({ field }) => (
               <CatalogPicker
                 resource="products"
+                category={isHardware ? "HARDWARE" : undefined}
                 endpoint="/orders/edit-options/products"
                 label={`Produto do item ${index + 1}`}
                 value={field.value}
                 onValueChange={field.onChange}
+                onSelectOption={(product) => {
+                  setSelectedCategory(product.category);
+                  if (product.category !== "HARDWARE")
+                    form.setValue(`items.${index}.parentItemId`, null);
+                }}
                 onBlur={field.onBlur}
                 invalid={!!errors?.productId}
-                initial={{
-                  value: item.product.id,
-                  label: item.product.description,
-                  description: item.product.sku,
-                }}
+                initial={
+                  item
+                    ? {
+                        value: item.product.id,
+                        label: item.product.description,
+                        description: item.product.sku,
+                      }
+                    : null
+                }
               />
             )}
           />
         </EditField>
         <EditField
           id={`edit-quantity-${index}`}
-          label="Quantidade"
+          label={
+            isHardware && (!item || (item.unit ?? item.product.unit) === "M")
+              ? "Metragem total (m)"
+              : isHardware
+                ? `Quantidade (${item?.unit ?? item?.product.unit ?? "UN"})`
+                : "Quantidade"
+          }
           error={errors?.quantity?.message}
         >
           <Input
@@ -437,6 +513,41 @@ function EditOrderItem({
           />
         </EditField>
       </div>
+      {isHardware && (
+        <EditField
+          label="Vincular a uma cortina ou persiana"
+          error={errors?.parentItemId?.message}
+        >
+          <SearchableSelect
+            label={`Vínculo da ferragem ${index + 1}`}
+            value={form.watch(`items.${index}.parentItemId`) ?? "STANDALONE"}
+            onValueChange={(value) =>
+              form.setValue(
+                `items.${index}.parentItemId`,
+                value === "STANDALONE" ? null : value,
+                { shouldDirty: true },
+              )
+            }
+            options={[
+              { value: "STANDALONE", label: "Ferragem avulsa" },
+              ...order.items.flatMap((parent, parentIndex) =>
+                ["CURTAIN", "BLIND"].includes(parent.product.category)
+                  ? [
+                      {
+                        value: parent.id,
+                        label: `Item ${parentIndex + 1} · ${parent.product.description}`,
+                      },
+                    ]
+                  : [],
+              ),
+            ]}
+          />
+          <p className="text-xs text-muted-foreground">
+            Quantidade em metros totais. Cada ferragem tem seu próprio
+            andamento.
+          </p>
+        </EditField>
+      )}
       <EditField
         id={`edit-notes-${index}`}
         label="Observação do item"
@@ -469,7 +580,7 @@ function EditOrderItem({
           </p>
         )}
         {links.fields.map((link, materialIndex) => {
-          const initial = item.materials.find(
+          const initial = item?.materials.find(
             (row) => row.material.id === link.materialId,
           );
           const error = errors?.materials?.[materialIndex];

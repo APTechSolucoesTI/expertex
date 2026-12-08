@@ -395,7 +395,9 @@ export class DashboardService {
       capacityMetric && plan ? await this.findCapacityItems(filters) : [];
     const items = capacityMetric
       ? capacityItems.filter((item) => {
-          if (item.product.unit.trim().toUpperCase() !== plan?.unit)
+          if (
+            (item.unit ?? item.product.unit).trim().toUpperCase() !== plan?.unit
+          )
             return false;
           const completedAt =
             item.status === 'COMPLETED'
@@ -615,7 +617,8 @@ export class DashboardService {
     if (!plan) return null;
     const items = await this.findCapacityItems(filters);
     const compatible = items.filter(
-      (item) => item.product.unit.trim().toUpperCase() === plan.unit,
+      (item) =>
+        (item.unit ?? item.product.unit).trim().toUpperCase() === plan.unit,
     );
     const series = buildCapacitySeries({
       from: fromDay,

@@ -8,13 +8,14 @@ import {
   Post,
   Query,
 } from '@nestjs/common';
-import { OperationalStatus } from '@prisma/client';
+import { OperationalStatus, ProductCategory } from '@prisma/client';
 import {
   listQuerySchema,
   orderSchema,
   orderEditSchema,
   type OrderEditInput,
   operationalStatuses,
+  productCategories,
   type ListQuery,
 } from '@expertex/shared';
 import { z } from 'zod';
@@ -110,13 +111,22 @@ export class OrdersController {
       new ZodPipe(
         z.object({
           status: z.enum(['RELEASED', 'IN_PRODUCTION', 'COMPLETED']),
+          category: z.enum(productCategories).optional(),
         }),
       ),
     )
-    body: { status: 'RELEASED' | 'IN_PRODUCTION' | 'COMPLETED' },
+    body: {
+      status: 'RELEASED' | 'IN_PRODUCTION' | 'COMPLETED';
+      category?: ProductCategory;
+    },
     @CurrentUser() user: AuthUser,
   ) {
-    return this.service.changeOrderStatus(id, body.status, user.id);
+    return this.service.changeOrderStatus(
+      id,
+      body.status,
+      user.id,
+      body.category,
+    );
   }
   @Patch(':id/material-hold')
   @RequirePermissions('orders:change_production')
@@ -183,16 +193,30 @@ export class OrdersController {
   @RequirePermissions('orders:change_production')
   changeOutsourcingStage(
     @Param('id') id: string,
-    @Body(new ZodPipe(z.object({ stage: z.enum(['CUTTING', 'SENT']) })))
-    body: { stage: 'CUTTING' | 'SENT' },
+    @Body(
+      new ZodPipe(
+        z.object({
+          stage: z.enum(['CUTTING', 'SENT']),
+          category: z.enum(productCategories).optional(),
+        }),
+      ),
+    )
+    body: { stage: 'CUTTING' | 'SENT'; category?: ProductCategory },
     @CurrentUser() user: AuthUser,
   ) {
-    return this.service.changeOutsourcingStage(id, body.stage, user.id);
+    return this.service.changeOutsourcingStage(
+      id,
+      body.stage,
+      user.id,
+      body.category,
+    );
   }
   @Post(':id/receive') @RequirePermissions('orders:change_production') receive(
     @Param('id') id: string,
+    @Query('category', new ZodPipe(z.enum(productCategories).optional()))
+    category: ProductCategory | undefined,
     @CurrentUser() user: AuthUser,
   ) {
-    return this.service.receive(id, user.id);
+    return this.service.receive(id, user.id, category);
   }
 }

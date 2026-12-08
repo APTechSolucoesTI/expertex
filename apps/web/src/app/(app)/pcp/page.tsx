@@ -141,6 +141,7 @@ export default function PcpPage() {
         method: "PATCH",
         body: JSON.stringify({
           status,
+          category: category === "ALL" ? undefined : category,
           note: "Movimentação pelo Kanban",
         }),
       }),

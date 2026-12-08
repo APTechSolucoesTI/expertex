@@ -496,6 +496,11 @@ export default function DashboardPage() {
             data={query.data}
             detailsHref={detailsHref}
             dateField={dateField}
+            quantityUnit={
+              categories.length === 1 && categories[0] === "HARDWARE"
+                ? "m"
+                : "peças"
+            }
             tab={filters.tab}
             onTabChange={(tab) =>
               setFilters((previous) => ({ ...previous, tab }))
@@ -618,24 +623,26 @@ function DashboardContent({
   tab,
   onTabChange,
   dateField,
+  quantityUnit,
 }: {
   data: DashboardData;
   detailsHref: (metric: string, extras?: Record<string, string>) => string;
   tab: string;
   onTabChange: (tab: string) => void;
   dateField: string;
+  quantityUnit: string;
 }) {
   const cards = [
     {
       label: "Ordens no período",
       value: formatNumber(data.cards.orders),
-      detail: `${formatNumber(data.cards.quantity, 1)} peças previstas`,
+      detail: `${formatNumber(data.cards.quantity, 3)} ${quantityUnit} previstos`,
       icon: Boxes,
       metric: "all",
     },
     {
       label: "Para entregar",
-      value: formatNumber(data.cards.pendingDelivery, 1),
+      value: formatNumber(data.cards.pendingDelivery, 3),
       detail: `${formatNumber(data.cards.dueSoon)} vencendo em breve`,
       icon: Factory,
       metric: "production",
@@ -643,14 +650,14 @@ function DashboardContent({
     {
       label: "Itens atrasados",
       value: formatNumber(data.cards.overdue),
-      detail: `${formatNumber(data.cards.overdueQuantity, 1)} peças · ${formatCurrency(data.cards.atRiskValue)}`,
+      detail: `${formatNumber(data.cards.overdueQuantity, 3)} ${quantityUnit} · ${formatCurrency(data.cards.atRiskValue)}`,
       icon: AlertTriangle,
       metric: "overdue",
       tone: "danger",
     },
     {
       label: "Quantidade faturada",
-      value: formatNumber(data.cards.billedQuantity, 1),
+      value: formatNumber(data.cards.billedQuantity, 3),
       detail: formatCurrency(data.cards.billedValue),
       icon: Banknote,
       metric: "billed",
@@ -658,7 +665,7 @@ function DashboardContent({
     {
       label: "Entregue no prazo",
       value: `${formatNumber(data.cards.onTimeRate, 1)}%`,
-      detail: `${formatNumber(data.cards.deliveredQuantity, 1)} peças concluídas`,
+      detail: `${formatNumber(data.cards.deliveredQuantity, 3)} ${quantityUnit} concluídos`,
       icon: PackageCheck,
       metric: "ontime",
       tone: "success",

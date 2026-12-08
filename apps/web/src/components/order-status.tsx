@@ -113,6 +113,13 @@ export function OrderStatusSummary({ order }: { order: Order }) {
             : order.boardStage
         }
       />
+      {order.partialCategoryView &&
+        order.overallStatus &&
+        order.overallStatus !== order.operationalStatus && (
+          <span className="text-xs text-muted-foreground">
+            OP geral: {getDomainLabel(order.overallStatus)}
+          </span>
+        )}
       {deadlinePriority
         .filter((status) => groups.has(status))
         .map((status) => {

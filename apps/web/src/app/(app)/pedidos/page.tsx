@@ -35,6 +35,7 @@ import {
   type ComboboxOption,
 } from "@/components/multi-combobox";
 import { OrderItemsSummary } from "@/components/order-items-summary";
+import { ProductionCategoryFilter } from "@/components/production-category-filter";
 import { OrderCalendarCards } from "@/components/order-calendar-cards";
 import { PageHeader } from "@/components/page-header";
 import { OrderStatusSummary } from "@/components/order-status";
@@ -45,6 +46,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { api, formatDate, formatNumber } from "@/lib/api";
 import type { ListResult, Order, User } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { formatOrderQuantity } from "@/lib/order-quantity";
 
 import { productionLanes } from "@expertex/shared";
 import { OutsourcingBoard } from "@/components/outsourcing-board";
@@ -62,6 +64,7 @@ const statusOptions: ComboboxOption[] = lanes.map(([value, label]) => ({
 
 export default function OrdersPage() {
   const [tab, setTab] = useState("kanban");
+  const [category, setCategory] = useState("ALL");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -87,8 +90,9 @@ export default function OrdersPage() {
     if (from) next.set("from", from);
     if (to) next.set("to", to);
     if (statuses.length) next.set("status", statuses.join(","));
+    if (category !== "ALL") next.set("category", category);
     return next;
-  }, [from, search, statuses, to, tab, page, pageSize]);
+  }, [from, search, statuses, to, tab, page, pageSize, category]);
   const query = useQuery({
     queryKey: ["orders-production", params.toString()],
     queryFn: () => api<ListResult<Order>>(`/orders?${params}`),
@@ -109,8 +113,9 @@ export default function OrdersPage() {
       to: format(calendarEnd, "yyyy-MM-dd"),
     });
     if (statuses.length) next.set("status", statuses.join(","));
+    if (category !== "ALL") next.set("category", category);
     return next;
-  }, [calendarEnd, calendarStart, search, statuses]);
+  }, [calendarEnd, calendarStart, search, statuses, category]);
   const calendarQuery = useQuery({
     queryKey: ["orders-production-calendar", calendarParams.toString()],
     queryFn: () => fetchCalendarOrders(calendarParams),
@@ -153,6 +158,13 @@ export default function OrdersPage() {
           ) : null
         }
       />
+      <ProductionCategoryFilter
+        value={category}
+        onChange={(value) => {
+          setCategory(value);
+          setPage(1);
+        }}
+      />
       <div className="mb-4 grid gap-3 sm:grid-cols-3">
         <Metric
           label="Ordens na visão"
@@ -160,8 +172,20 @@ export default function OrdersPage() {
           icon={Factory}
         />
         <Metric
-          label="Itens nesta página"
-          value={formatNumber(metrics.quantity, 1)}
+          label={
+            category === "HARDWARE"
+              ? "Metros nesta página"
+              : "Itens nesta página"
+          }
+          value={
+            category === "HARDWARE"
+              ? formatOrderQuantity({
+                  items: orders.flatMap((order) => order.items),
+                })
+              : formatNumber(
+                  orders.reduce((sum, order) => sum + order.items.length, 0),
+                )
+          }
           icon={PackageOpen}
         />
         <Metric
@@ -481,7 +505,7 @@ function ProductionList({ orders }: { orders: Order[] }) {
                 {formatDate(order.dueDate)}
               </span>
               <span className="text-right text-xs font-semibold tabular">
-                Qtd. total: {formatNumber(order.totalQuantity, 3)}
+                Qtd. total: {formatOrderQuantity(order)}
               </span>
             </Link>
           </div>

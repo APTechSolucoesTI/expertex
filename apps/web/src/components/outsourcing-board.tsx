@@ -36,8 +36,11 @@ export function OutsourcingBoard({
   const [dragging, setDragging] = useState<Order | null>(null);
   const [overLane, setOverLane] = useState<string | null>(null);
   const receive = useMutation({
-    mutationFn: (id: string) =>
-      api(`/orders/${id}/receive`, { method: "POST" }),
+    mutationFn: (order: Order) =>
+      api(
+        `/orders/${order.id}/receive${order.categoryScope ? `?category=${order.categoryScope}` : ""}`,
+        { method: "POST" },
+      ),
     onSuccess: () => {
       toast.success("Recebimento registrado. A ordem permanece em Terceiros.");
       void invalidateOrderViews(qc);
@@ -45,10 +48,18 @@ export function OutsourcingBoard({
     onError: (error) => toast.error(error.message),
   });
   const preparation = useMutation({
-    mutationFn: ({ id, stage }: { id: string; stage: string }) =>
+    mutationFn: ({
+      id,
+      stage,
+      category,
+    }: {
+      id: string;
+      stage: string;
+      category?: string;
+    }) =>
       api(`/orders/${id}/outsourcing-stage`, {
         method: "POST",
-        body: JSON.stringify({ stage }),
+        body: JSON.stringify({ stage, category }),
       }),
     onSuccess: () => {
       toast.success("Etapa atualizada.");
@@ -78,9 +89,13 @@ export function OutsourcingBoard({
         ];
   const move = (order: Order, stage: string) => {
     if (busy || !allowed(order).includes(stage)) return;
-    if (stage === "RECEIVED") receive.mutate(order.id);
+    if (stage === "RECEIVED") receive.mutate(order);
     else if (stage === "CUTTING" || stage === "SENT")
-      preparation.mutate({ id: order.id, stage });
+      preparation.mutate({
+        id: order.id,
+        stage,
+        category: order.categoryScope,
+      });
     else if (stage === "BILLED") {
       toast.info("Registre o faturamento dos itens para concluir esta etapa.");
       router.push(`/pedidos/${order.id}?origem=pcp`);
@@ -181,7 +196,7 @@ export function OutsourcingBoard({
                               OS #{order.number}
                             </Link>
                             {((receive.isPending &&
-                              receive.variables === order.id) ||
+                              receive.variables?.id === order.id) ||
                               (preparation.isPending &&
                                 preparation.variables?.id === order.id)) && (
                               <Loader2 className="ml-auto size-3 animate-spin" />

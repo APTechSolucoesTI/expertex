@@ -142,6 +142,8 @@ export const orderSchema = z
       .array(
         z
           .object({
+            clientId: z.string().uuid().optional(),
+            parentClientId: z.string().uuid().nullable().optional(),
             productId: z.string().uuid(),
             quantity: z.coerce
               .number()
@@ -180,6 +182,27 @@ export const orderSchema = z
       .min(1),
   })
   .superRefine((order, ctx) => {
+    const clientIds = order.items.flatMap((item) =>
+      item.clientId ? [item.clientId] : [],
+    );
+    if (new Set(clientIds).size !== clientIds.length)
+      ctx.addIssue({
+        code: "custom",
+        path: ["items"],
+        message: "Os itens precisam de identificadores diferentes.",
+      });
+    order.items.forEach((item, index) => {
+      if (
+        item.parentClientId &&
+        (item.parentClientId === item.clientId ||
+          !clientIds.includes(item.parentClientId))
+      )
+        ctx.addIssue({
+          code: "custom",
+          path: ["items", index, "parentClientId"],
+          message: "Selecione um item desta OP para vincular a ferragem.",
+        });
+    });
     if (order.items.some((item) => item.lineTotal !== undefined)) {
       order.items.forEach((item, index) => {
         if (item.lineTotal === undefined)
@@ -258,6 +281,8 @@ export const orderEditSchema = z
         z
           .object({
             id: z.string().uuid(),
+            newHardware: z.boolean().optional(),
+            parentItemId: z.string().uuid().nullable().optional(),
             productId: z.string().uuid(),
             quantity: z
               .number()

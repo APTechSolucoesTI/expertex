@@ -7,6 +7,8 @@ export type User = {
 };
 export type OrderItem = {
   id: string;
+  parentItemId?: string | null;
+  unit?: string | null;
   notes?: string | null;
   quantity: number;
   unitValue: number | null;
@@ -64,6 +66,7 @@ export type Order = {
   id: string;
   categoryScope?: string;
   partialCategoryView?: boolean;
+  overallStatus?: string;
   materialHoldReason?: string | null;
   materialHoldAt?: string | null;
   number: string;

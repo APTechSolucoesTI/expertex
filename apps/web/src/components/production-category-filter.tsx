@@ -20,6 +20,7 @@ export function ProductionCategoryFilter({
           { value: "ALL", label: "Todos" },
           { value: "CURTAIN", label: "Cortinas" },
           { value: "BLIND", label: "Persianas" },
+          { value: "HARDWARE", label: "Ferragens" },
         ]}
         searchPlaceholder="Pesquisar operação…"
       />

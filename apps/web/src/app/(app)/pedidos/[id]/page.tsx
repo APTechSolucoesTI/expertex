@@ -337,6 +337,11 @@ export default function OrderDetailPage() {
                   <ItemCard
                     key={item.id}
                     item={item}
+                    parentLabel={
+                      order.items.find(
+                        (parent) => parent.id === item.parentItemId,
+                      )?.product.description
+                    }
                     pending={statusMutation.isPending}
                     onStatus={(status) =>
                       statusMutation.mutate({ item, status })
@@ -432,7 +437,8 @@ export default function OrderDetailPage() {
                     </p>
                   </div>
                   <span className="text-sm tabular">
-                    {formatNumber(item.quantity, 1)} itens
+                    {formatNumber(item.quantity, 3)}{" "}
+                    {item.unit ?? item.product.unit ?? "UN"}
                     {canViewFinancial &&
                       order.pricingMode !== "ORDER_TOTAL" &&
                       ` · valor do item ${formatCurrency(getItemTotal(item))}`}
@@ -840,6 +846,7 @@ function Summary({
 }
 function ItemCard({
   item,
+  parentLabel,
   pending,
   onStatus,
   onBill,
@@ -849,6 +856,7 @@ function ItemCard({
   itemPricingEnabled = true,
 }: {
   item: OrderItem;
+  parentLabel?: string;
   pending: boolean;
   onStatus: (status: string) => void;
   onBill: () => void;
@@ -865,7 +873,7 @@ function ItemCard({
         : item.status === "IN_PRODUCTION" || item.status === "OUTSOURCED"
           ? {
               label: item.outsourced
-                ? "Registrar recebimento da ordem"
+                ? "Registrar recebimento do item"
                 : "Finalizar produção",
               status: "COMPLETED",
               icon: CheckCircle2,
@@ -876,8 +884,14 @@ function ItemCard({
       <div className="flex flex-wrap items-start gap-3">
         <div className="min-w-0 flex-1">
           <p className="text-sm font-semibold">{item.product.description}</p>
+          {parentLabel && (
+            <p className="mt-1 text-xs text-muted-foreground">
+              Vinculado a {parentLabel}
+            </p>
+          )}
           <p className="mt-1 text-xs text-muted-foreground">
-            {formatNumber(item.quantity, 1)} itens · prazo{" "}
+            {formatNumber(item.quantity, 3)}{" "}
+            {item.unit ?? item.product.unit ?? "UN"} · prazo{" "}
             {formatDate(item.dueDate)}
           </p>
         </div>

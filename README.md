@@ -112,11 +112,13 @@ O cadastro de materiais possui **Aplicação: Cortinas, Persianas ou Uso comum**
 
 Na criação/edição da OP, a seleção de materiais pesquisa no servidor usando o produto do item e inclui sua categoria mais Uso comum. Para produtos de ferragens, oferece Uso comum. Trocar o produto atualiza as opções; a API rejeita novas associações incompatíveis. Reclassificar um material não apaga vínculos históricos: uma associação já existente pode ser mantida se o produto do item continuar o mesmo. Alterar o produto exige materiais compatíveis. Permissões permanecem as de cadastro/edição já existentes. Nenhuma variável nova de ambiente.
 
-### Visões Cortinas e Persianas no PCP
+### Cortinas, persianas e ferragens na mesma OP
 
-O seletor **Visão do PCP** oferece **Todos** (padrão), **Cortinas** e **Persianas**, reutilizando a categoria dos produtos. A escolha vale para kanban, lista administrativa, terceiros, cancelados e agenda; mudar a categoria retorna à primeira página, mantendo os demais filtros. O dashboard oferece o mesmo seletor e aplica a categoria aos indicadores, ao analítico e às exportações existentes. Nenhuma categoria é gravada manualmente na OP.
+O seletor **Visão do PCP** oferece **Todos** (padrão), **Cortinas**, **Persianas** e **Ferragens**, reutilizando a categoria dos produtos. A escolha vale para kanban, lista administrativa, terceiros, cancelados e agenda no PCP e na produção. Mudar a categoria retorna à primeira página. O dashboard aplica a mesma categoria aos indicadores, ao Analítico e às exportações.
 
-OPs mistas aparecem nas duas visões, mas somente seus itens e quantidades correspondentes são exibidos. Etapa, cancelamento e movimentações continuam sendo da OP inteira; o detalhe e a edição carregam todos os itens. Valores calculados por item são filtrados; total fixo de uma OP mista aparece como **Total não rateado**, sem inventar distribuição financeira entre categorias. A capacidade do dashboard continua sendo a referência geral da fábrica. Sem migration ou alteração de ambiente.
+Cada OP aparece uma vez por visão. Em Todos, o cartão reúne seus itens com status e quantidades por unidade. Em uma categoria, a etapa exibida e as movimentações de produção/terceiros abrangem somente os itens daquela categoria. O status geral permanece visível quando diferente. A conclusão da OP exige todos os itens ativos concluídos. Cancelamento administrativo e falta de material continuam valendo para a OP. O detalhe e a edição carregam todos os itens. Valores por item são filtrados, e o total fixo de uma OP mista aparece como **Total não rateado**.
+
+No cadastro, **Adicionar trilho ou varão** inclui uma ferragem vinculada ao item de cortina/persiana. **Adicionar ferragem avulsa** permite pedidos apenas de ferragens. O produto define o modelo, e `quantity` contém a **metragem total**, com até três casas decimais. Novas ferragens gravam `OrderItem.unit = M`; `parentItemId` registra o vínculo na mesma OP. A API valida a categoria e a origem do vínculo. Unidades e quantidades históricas são preservadas, sem converter peças antigas em metros. A migration `202612080001_order_hardware` adiciona as duas colunas, chave estrangeira, constraint contra autorreferência e índice. Nenhuma variável de ambiente adicional.
 
 ### Pausa por falta de material
 
@@ -126,7 +128,7 @@ No detalhe da OP (fábrica ou PCP), **Falta de material** registra uma descriç�
 
 O botão **Editar OP** fica no **PCP Administrativo** (kanban, lista e terceiros) e no detalhe aberto pelo PCP (`origem=pcp`), nunca na visão da fábrica. Exige acesso ao PCP (`pcp:view`) e **Ordens de produção → Editar** (`orders:edit`), as mesmas permissões validadas pelo `PATCH /orders/:id` e pelos endpoints de opções. A edição atualiza número, cliente, liberação, prazos, observações, produto, quantidade e materiais dos itens existentes, sem recriar itens nem alterar valores, faturamento ou etapas. Nas OPs terceirizadas, permite trocar o terceiro responsável preservando envio, recebimento e histórico. Os seletores pesquisam cadastros ativos com paginação no servidor, sem exigir acesso às telas de cadastro.
 
-Alterações são transacionais e auditadas. Uma versão desatualizada exige recarregar a OP; ordens arquivadas não são editáveis. Quantidade menor que a já faturada e troca de produto já faturado são recusadas. Não há nova migration ou variável de ambiente.
+Alterações são transacionais e auditadas. Uma versão desatualizada exige recarregar a OP; ordens arquivadas não são editáveis. Quantidade menor que a já faturada e troca de produto já faturado são recusadas. A edição também permite acrescentar ferragens com metragem e vínculo. Novas linhas começam com valor zero para definição posterior pelo financeiro, mantendo os valores anteriores e os itens históricos. Acrescentar um item pendente reabre a conclusão geral da OP.
 
 ```bash
 pnpm lint

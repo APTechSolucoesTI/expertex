@@ -1,6 +1,8 @@
 import { formatDate, formatNumber } from "@/lib/api";
 import type { Order } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { formatOrderQuantity } from "@/lib/order-quantity";
+import { StatusBadge } from "@/components/status-badge";
 
 export function OrderItemsSummary({
   order,
@@ -18,12 +20,11 @@ export function OrderItemsSummary({
     >
       {order.partialCategoryView && (
         <p className="text-xs text-muted-foreground">
-          OP mista · exibindo apenas os itens desta categoria. Ações afetam a OP
-          inteira.
+          OP mista · andamento desta categoria.
         </p>
       )}
       <p className="font-semibold tabular-nums">
-        Qtd. total: {formatNumber(order.totalQuantity, 3)}{" "}
+        Qtd. total: {formatOrderQuantity(order)}{" "}
         <span className="font-normal text-muted-foreground">
           · {order.items.length} {order.items.length === 1 ? "item" : "itens"}
         </span>
@@ -45,9 +46,21 @@ export function OrderItemsSummary({
               className="whitespace-nowrap font-semibold tabular-nums"
               aria-label={`Quantidade: ${formatNumber(item.quantity, 3)}`}
             >
-              {formatNumber(item.quantity, 3)}
-              {item.product.unit ? ` ${item.product.unit}` : ""}
+              {formatNumber(item.quantity, 3)}{" "}
+              {item.unit ?? item.product.unit ?? "UN"}
             </span>
+            {order.items.some((row) => row.product.category === "HARDWARE") && (
+              <span className="col-span-2 flex flex-wrap items-center gap-1">
+                <StatusBadge status={item.boardStage} />
+                {item.parentItemId && (
+                  <span className="text-muted-foreground">
+                    {order.items.some((row) => row.id === item.parentItemId)
+                      ? `Vinculado ao item ${order.items.findIndex((row) => row.id === item.parentItemId) + 1}`
+                      : "Vinculado à cortina/persiana"}
+                  </span>
+                )}
+              </span>
+            )}
             {showItemDates &&
               item.dueDate.slice(0, 10) !== order.dueDate.slice(0, 10) && (
                 <span className="col-span-2 text-muted-foreground">
