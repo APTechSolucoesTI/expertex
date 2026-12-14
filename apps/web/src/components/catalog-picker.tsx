@@ -42,6 +42,7 @@ export function CatalogPicker({
   productId,
   disabled,
   category,
+  placeholder,
 }: {
   resource: CatalogResource;
   value: string;
@@ -55,6 +56,7 @@ export function CatalogPicker({
   productId?: string;
   disabled?: boolean;
   category?: string;
+  placeholder?: string;
 }) {
   const loadOptions: SelectLoader<CatalogOption> = async (
     search,
@@ -89,6 +91,7 @@ export function CatalogPicker({
   return (
     <SearchableSelect
       label={label}
+      placeholder={placeholder}
       queryKey={
         productId || category
           ? `${endpoint ?? resource}:${productId ?? category}`

@@ -6,9 +6,38 @@ import type { AuthUser } from '../auth/auth.types';
 import { financialVisibility } from './financial-visibility';
 import { ZodPipe } from '../common/zod.pipe';
 import { dashboardPeriodSchema } from './dashboard-period';
+import {
+  MaterialSalesService,
+  materialSalesQuerySchema,
+  type MaterialSalesQuery,
+} from './material-sales.service';
 @Controller()
 export class DashboardController {
-  constructor(private readonly service: DashboardService) {}
+  constructor(
+    private readonly service: DashboardService,
+    private readonly materials: MaterialSalesService,
+  ) {}
+  @Get('dashboard/materials/options')
+  @RequirePermissions('dashboard:view')
+  materialOptions(
+    @Query(new ZodPipe(materialSalesQuerySchema)) query: MaterialSalesQuery,
+  ) {
+    return this.materials.options(query);
+  }
+  @Get('dashboard/materials/overview')
+  @RequirePermissions('dashboard:view')
+  materialOverview(
+    @Query(new ZodPipe(materialSalesQuerySchema)) query: MaterialSalesQuery,
+  ) {
+    return this.materials.overview(query);
+  }
+  @Get('dashboard/materials/sales')
+  @RequirePermissions('dashboard:view')
+  materialSales(
+    @Query(new ZodPipe(materialSalesQuerySchema)) query: MaterialSalesQuery,
+  ) {
+    return this.materials.sales(query);
+  }
   @Get('dashboard/filter-options')
   @RequirePermissions('dashboard:view')
   filterOptions() {

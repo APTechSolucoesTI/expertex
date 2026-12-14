@@ -26,7 +26,6 @@ import {
   FileSpreadsheet,
   FileText,
   FilterX,
-  Layers3,
   PackageCheck,
   SlidersHorizontal,
   TrendingDown,
@@ -65,7 +64,8 @@ import {
   type ComboboxOption,
 } from "@/components/multi-combobox";
 import { PageHeader } from "@/components/page-header";
-import { ProductionCategoryFilter } from "@/components/production-category-filter";
+import { CatalogPicker } from "@/components/catalog-picker";
+import { DashboardMaterials } from "@/components/dashboard-materials";
 import { ProductionCapacityChart } from "@/components/production-capacity-chart";
 import { Button } from "@/components/ui/button";
 import {
@@ -136,6 +136,10 @@ export default function DashboardPage() {
       origins: [],
       customers: [],
       products: [],
+      materialId: "",
+      materialLabel: "",
+      materialSearch: "",
+      materialUnit: "",
       tab: "executive",
     };
   }, []);
@@ -368,37 +372,46 @@ export default function DashboardPage() {
         description="Indicadores de PCP, prazos, faturamento e risco operacional em uma visão executiva. Cada indicador abre seu detalhamento analítico."
         icon={ChartNoAxesCombined}
         action={
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!!exporting || !query.data}
-              onClick={() => exportDashboard("xlsx")}
-            >
-              <FileSpreadsheet className="size-4" /> Excel
-            </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              disabled={!!exporting || !query.data}
-              onClick={() => exportDashboard("pdf")}
-            >
-              <FileText className="size-4" /> PDF
-            </Button>
-          </div>
+          filters.tab !== "materials" && (
+            <div className="flex gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!!exporting || !query.data}
+                onClick={() => exportDashboard("xlsx")}
+              >
+                <FileSpreadsheet className="size-4" /> Excel
+              </Button>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={!!exporting || !query.data}
+                onClick={() => exportDashboard("pdf")}
+              >
+                <FileText className="size-4" /> PDF
+              </Button>
+            </div>
+          )
         }
       />
 
       <section className="mb-5 rounded-lg border bg-card p-3 shadow-card">
-        <ProductionCategoryFilter
-          value={
-            categories.length === 1 &&
-            ["CURTAIN", "BLIND"].includes(categories[0])
-              ? categories[0]
-              : "ALL"
-          }
-          onChange={(value) => setCategories(value === "ALL" ? [] : [value])}
-        />
+        <div className="mb-4 flex flex-wrap items-center gap-3">
+          <span className="text-sm font-semibold">Categorias da operação</span>
+          <MultiCombobox
+            label="Categorias"
+            value={categories}
+            onChange={setCategories}
+            options={Object.entries(categoryLabel).map(([value, label]) => ({
+              value,
+              label,
+            }))}
+            className="w-full sm:w-60"
+          />
+          <span className="text-xs text-muted-foreground">
+            Selecione uma ou mais · sem seleção exibe todas
+          </span>
+        </div>
         <div className="mb-3 flex items-center justify-between gap-3">
           <div className="flex items-center gap-2 text-xs font-semibold text-foreground">
             <SlidersHorizontal className="size-4 text-primary" /> Filtros do
@@ -416,6 +429,50 @@ export default function DashboardPage() {
             }
           />
           <DateRangeFilter value={dateRange} onChange={setDateRange} />
+          {filters.tab === "materials" && (
+            <div className="flex max-w-full items-center gap-1">
+              <CatalogPicker
+                resource="materials"
+                endpoint="/dashboard/materials/options"
+                label="Material do dashboard"
+                placeholder="Todos os materiais"
+                value={filters.materialId}
+                onValueChange={(materialId) =>
+                  setFilters((previous) => ({ ...previous, materialId }))
+                }
+                onSelectOption={(option) =>
+                  setFilters((previous) => ({
+                    ...previous,
+                    materialLabel: option.label,
+                  }))
+                }
+                initial={
+                  filters.materialId
+                    ? {
+                        value: filters.materialId,
+                        label: filters.materialLabel || "Material selecionado",
+                      }
+                    : null
+                }
+              />
+              {filters.materialId && (
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label="Limpar material"
+                  onClick={() =>
+                    setFilters((previous) => ({
+                      ...previous,
+                      materialId: "",
+                      materialLabel: "",
+                    }))
+                  }
+                >
+                  <FilterX className="size-4" />
+                </Button>
+              )}
+            </div>
+          )}
           <MultiCombobox
             label="Clientes"
             searchPlaceholder="Buscar cliente…"
@@ -455,13 +512,15 @@ export default function DashboardPage() {
             products.length >
             0 ||
             dateRange.preset === "custom" ||
-            dateField === "completion") && (
+            dateField === "completion" ||
+            (filters.tab === "materials" &&
+              (filters.materialId || filters.materialSearch))) && (
             <Button
               variant="ghost"
               size="sm"
               className="h-9 text-muted-foreground"
               onClick={() => {
-                setFilters(defaults);
+                setFilters({ ...defaults, tab: filters.tab });
               }}
             >
               <FilterX className="size-4" /> Limpar filtros
@@ -496,6 +555,27 @@ export default function DashboardPage() {
             data={query.data}
             detailsHref={detailsHref}
             dateField={dateField}
+            materialsContent={
+              <DashboardMaterials
+                params={
+                  new URLSearchParams({
+                    ...Object.fromEntries(params),
+                    ...(filters.materialId
+                      ? { materialId: filters.materialId }
+                      : {}),
+                  })
+                }
+                returnTo={`/dashboard?${dashboardFilterQuery(filters)}`}
+                search={filters.materialSearch}
+                onSearchChange={(materialSearch) =>
+                  setFilters((previous) => ({ ...previous, materialSearch }))
+                }
+                rankingUnit={filters.materialUnit}
+                onRankingUnitChange={(materialUnit) =>
+                  setFilters((previous) => ({ ...previous, materialUnit }))
+                }
+              />
+            }
             quantityUnit={
               categories.length === 1 && categories[0] === "HARDWARE"
                 ? "m"
@@ -624,6 +704,7 @@ function DashboardContent({
   onTabChange,
   dateField,
   quantityUnit,
+  materialsContent,
 }: {
   data: DashboardData;
   detailsHref: (metric: string, extras?: Record<string, string>) => string;
@@ -631,6 +712,7 @@ function DashboardContent({
   onTabChange: (tab: string) => void;
   dateField: string;
   quantityUnit: string;
+  materialsContent: React.ReactNode;
 }) {
   const cards = [
     {
@@ -695,18 +777,35 @@ function DashboardContent({
   ];
   return (
     <div className="space-y-5">
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 2xl:grid-cols-8">
-        {cards.map((card) => (
-          <KpiCard key={card.label} {...card} href={detailsHref(card.metric)} />
-        ))}
-      </div>
-
+      {tab !== "materials" && (
+        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 2xl:grid-cols-8">
+          {cards.map((card) => (
+            <KpiCard
+              key={card.label}
+              {...card}
+              href={detailsHref(card.metric)}
+            />
+          ))}
+        </div>
+      )}
       <Tabs value={tab} onValueChange={onTabChange} className="gap-4">
-        <div className="overflow-x-auto border-b">
-          <TabsList variant="line" className="h-11 min-w-max">
-            <TabsTrigger value="executive">Visão executiva</TabsTrigger>
-            <TabsTrigger value="delays">Prazos & atrasos</TabsTrigger>
-            <TabsTrigger value="mix">Mix & clientes</TabsTrigger>
+        <div className="border-b">
+          <TabsList
+            variant="line"
+            className="grid w-full grid-cols-2 group-data-[orientation=horizontal]/tabs:h-auto sm:flex sm:w-fit"
+          >
+            <TabsTrigger className="h-10" value="executive">
+              Visão executiva
+            </TabsTrigger>
+            <TabsTrigger className="h-10" value="delays">
+              Prazos & atrasos
+            </TabsTrigger>
+            <TabsTrigger className="h-10" value="mix">
+              Mix & clientes
+            </TabsTrigger>
+            <TabsTrigger className="h-10" value="materials">
+              Materiais
+            </TabsTrigger>
           </TabsList>
         </div>
 
@@ -1062,19 +1161,9 @@ function DashboardContent({
               }))}
               href={detailsHref("all")}
             />
-            <RankingCard
-              title="Materiais mais utilizados"
-              description="Consumo acumulado da carteira"
-              rows={data.topMaterials.map((row) => ({
-                label: row.label,
-                value: formatNumber(row.quantity, 1),
-                detail: `${row.orders} pedidos`,
-              }))}
-              href={detailsHref("all")}
-              icon={Layers3}
-            />
           </div>
         </TabsContent>
+        <TabsContent value="materials">{materialsContent}</TabsContent>
       </Tabs>
     </div>
   );

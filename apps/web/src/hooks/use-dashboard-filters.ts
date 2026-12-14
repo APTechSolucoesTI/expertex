@@ -10,6 +10,10 @@ export type DashboardFilterState = {
   origins: string[];
   customers: string[];
   products: string[];
+  materialId: string;
+  materialLabel: string;
+  materialSearch: string;
+  materialUnit: string;
   tab: string;
 };
 const storageKey = "expertex:dashboard:filters";
@@ -40,7 +44,13 @@ function readFilters(
     origins: values("outsourced"),
     customers: values("customers"),
     products: values("products"),
-    tab: ["executive", "delays", "mix"].includes(params.get("tab") ?? "")
+    materialId: params.get("materialId") ?? "",
+    materialLabel: params.get("materialLabel") ?? "",
+    materialSearch: params.get("materialSearch") ?? "",
+    materialUnit: params.get("materialUnit") ?? "",
+    tab: ["executive", "delays", "mix", "materials"].includes(
+      params.get("tab") ?? "",
+    )
       ? params.get("tab")!
       : defaults.tab,
   };
@@ -62,6 +72,14 @@ export function dashboardFilterQuery(filters: DashboardFilterState) {
   }
   if (filters.origins.length === 1)
     params.set("outsourced", filters.origins[0]);
+  for (const key of [
+    "materialId",
+    "materialLabel",
+    "materialSearch",
+    "materialUnit",
+  ] as const) {
+    if (filters[key]) params.set(key, filters[key]);
+  }
   return params.toString();
 }
 
