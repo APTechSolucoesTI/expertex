@@ -51,8 +51,8 @@ describe('transferência para produção própria', () => {
       data: {
         outsourced: false,
         status: 'COMPLETED',
-        productionStart: expect.any(Date),
-        productionEnd: expect.any(Date),
+        productionStart: expect.any(Date) as unknown,
+        productionEnd: expect.any(Date) as unknown,
       },
     });
     expect(tx.auditLog.create).toHaveBeenCalledWith({
@@ -64,17 +64,17 @@ describe('transferência para produção própria', () => {
             outsourcing: expect.objectContaining({
               supplier: 'Terceiro',
               sentAt: date.toISOString(),
-            }),
-          }),
+            }) as unknown,
+          }) as unknown,
         ],
-      }),
+      }) as unknown,
     });
     expect(tx.productionEvent.create).toHaveBeenCalledWith({
       data: expect.objectContaining({
         orderItemId: 'item',
         previousStatus: 'OUTSOURCED',
         newStatus: 'COMPLETED',
-      }),
+      }) as unknown,
     });
     expect(tx.outsourcing.deleteMany).toHaveBeenCalledWith({
       where: { orderItemId: { in: ['item'] } },
