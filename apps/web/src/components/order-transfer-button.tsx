@@ -114,7 +114,8 @@ export function OrderTransferButton({
               disabled={disabled}
               aria-label={`${title} — OP ${order.number}`}
             >
-              {compact ? <ArrowRightLeft className="size-4" /> : "Transferir"}
+              <ArrowRightLeft className="size-4" />
+              {!compact && "Transferir"}
             </Button>
           </DialogTrigger>
         </TooltipTrigger>
