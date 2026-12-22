@@ -203,8 +203,15 @@ export function OutsourcingBoard({
                               <Loader2 className="ml-auto size-3 animate-spin" />
                             )}
                             {administrative && (
-                              <div className="ml-auto">
+                              <div className="ml-auto flex shrink-0 items-center gap-1">
                                 <OrderEditButton order={order} compact />
+                                {canReceive && (
+                                  <OrderTransferButton
+                                    order={order}
+                                    compact
+                                    disabled={busy}
+                                  />
+                                )}
                               </div>
                             )}
                           </div>
@@ -285,13 +292,6 @@ export function OutsourcingBoard({
                               </Button>
                             )}
                           </div>
-                          {administrative && canReceive && (
-                            <OrderTransferButton
-                              order={order}
-                              compact
-                              disabled={busy}
-                            />
-                          )}
                         </article>
                       );
                     })}

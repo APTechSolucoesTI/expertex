@@ -17,6 +17,11 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipTrigger,
+} from "@/components/ui/tooltip";
 import { api } from "@/lib/api";
 import { invalidateOrderViews } from "@/lib/order-views";
 import type { Order } from "@/lib/types";
@@ -99,21 +104,22 @@ export function OrderTransferButton({
         setOpen(next);
       }}
     >
-      <DialogTrigger asChild>
-        <Button
-          variant="outline"
-          size={compact ? "sm" : "default"}
-          className={
-            compact
-              ? "mt-2 h-auto min-h-8 w-full whitespace-normal py-2 text-xs"
-              : undefined
-          }
-          disabled={disabled}
-        >
-          <ArrowRightLeft className="size-4 shrink-0" />
-          {title}
-        </Button>
-      </DialogTrigger>
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <DialogTrigger asChild>
+            <Button
+              variant={compact ? "ghost" : "outline"}
+              size={compact ? "icon" : "default"}
+              className={compact ? "size-11 shrink-0 sm:size-8" : undefined}
+              disabled={disabled}
+              aria-label={`${title} — OP ${order.number}`}
+            >
+              {compact ? <ArrowRightLeft className="size-4" /> : "Transferir"}
+            </Button>
+          </DialogTrigger>
+        </TooltipTrigger>
+        <TooltipContent>{title}</TooltipContent>
+      </Tooltip>
       <DialogContent>
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>

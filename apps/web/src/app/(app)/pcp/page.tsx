@@ -703,8 +703,15 @@ function Kanban({
                       {pending && dragging?.orderId === order.id && (
                         <Loader2 className="ml-auto size-3 animate-spin" />
                       )}
-                      <div className="ml-auto">
+                      <div className="ml-auto flex shrink-0 items-center gap-1">
                         <OrderEditButton order={order} compact />
+                        {canMove && (
+                          <OrderTransferButton
+                            order={order}
+                            compact
+                            disabled={pending}
+                          />
+                        )}
                       </div>
                     </div>
                     <p
@@ -772,13 +779,6 @@ function Kanban({
                         </Button>
                       )}
                     </div>
-                    {canMove && (
-                      <OrderTransferButton
-                        order={order}
-                        compact
-                        disabled={pending}
-                      />
-                    )}
                   </article>
                 ))}
                 {!laneItems.length && (
