@@ -40,6 +40,7 @@ import {
 import { OrderItemsSummary } from "@/components/order-items-summary";
 import { ProductionCategoryFilter } from "@/components/production-category-filter";
 import { OrderEditButton } from "@/components/order-edit-button";
+import { OrderTransferButton } from "@/components/order-transfer-button";
 import { OrderCalendarCards } from "@/components/order-calendar-cards";
 import { PageHeader } from "@/components/page-header";
 import { SearchableSelect } from "@/components/searchable-select";
@@ -771,6 +772,13 @@ function Kanban({
                         </Button>
                       )}
                     </div>
+                    {canMove && (
+                      <OrderTransferButton
+                        order={order}
+                        compact
+                        disabled={pending}
+                      />
+                    )}
                   </article>
                 ))}
                 {!laneItems.length && (

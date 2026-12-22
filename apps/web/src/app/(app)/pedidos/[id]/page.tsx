@@ -14,7 +14,6 @@ import {
   PackageOpen,
   PencilLine,
   Play,
-  Truck,
 } from "lucide-react";
 import Link from "next/link";
 import { useParams, useSearchParams } from "next/navigation";
@@ -31,7 +30,7 @@ import { MaterialHoldButton } from "@/components/material-hold-button";
 import { ItemStatusSummary } from "@/components/order-status";
 import { DataState, LoadingState } from "@/components/data-state";
 import { StatusBadge } from "@/components/status-badge";
-import { ThirdPartyPicker } from "@/components/third-party-picker";
+import { OrderTransferButton } from "@/components/order-transfer-button";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import {
@@ -70,34 +69,15 @@ export default function OrderDetailPage() {
   const [amount, setAmount] = useState("");
   const [note, setNote] = useState("");
   const [exportingPdf, setExportingPdf] = useState(false);
-  const [outsourcingItem, setOutsourcingItem] = useState<OrderItem | null>(
-    null,
-  );
-  const [thirdPartyId, setThirdPartyId] = useState("");
   const statusMutation = useMutation({
-    mutationFn: ({
-      item,
-      status,
-      thirdPartyId,
-    }: {
-      item: OrderItem;
-      status: string;
-      thirdPartyId?: string;
-    }) =>
-      api(
-        status === "OUTSOURCED"
-          ? `/orders/${id}/outsource`
-          : `/orders/items/${item.id}/status`,
-        {
-          method: status === "OUTSOURCED" ? "POST" : "PATCH",
-          body: JSON.stringify({ status, note, thirdPartyId }),
-        },
-      ),
+    mutationFn: ({ item, status }: { item: OrderItem; status: string }) =>
+      api(`/orders/items/${item.id}/status`, {
+        method: "PATCH",
+        body: JSON.stringify({ status, note }),
+      }),
     onSuccess: () => {
       toast.success("Produção atualizada e registrada no histórico.");
       setNote("");
-      setOutsourcingItem(null);
-      setThirdPartyId("");
       qc.invalidateQueries({ queryKey: ["order", id] });
       void invalidateOrderViews(qc);
     },
@@ -192,29 +172,12 @@ export default function OrderDetailPage() {
           <div className="flex flex-wrap gap-2">
             <MaterialHoldButton order={order} />
             {fromPcp && <OrderEditButton order={order} />}
-            {canChangeProduction &&
-              !order.outsourced &&
-              order.items.filter((item) => item.status !== "CANCELED").length >
-                0 &&
-              order.items
-                .filter((item) => item.status !== "CANCELED")
-                .every((item) =>
-                  ["WAITING", "RELEASED", "IN_PRODUCTION"].includes(
-                    item.status,
-                  ),
-                ) && (
-                <Button
-                  variant="outline"
-                  onClick={() => {
-                    setOutsourcingItem(order.items[0]);
-                    setThirdPartyId("");
-                  }}
-                  disabled={statusMutation.isPending}
-                >
-                  <Truck className="size-4" />
-                  Terceirizar ordem inteira
-                </Button>
-              )}
+            {canChangeProduction && (
+              <OrderTransferButton
+                order={order}
+                disabled={statusMutation.isPending}
+              />
+            )}
             {canGeneratePdf && (
               <Button
                 variant="outline"
@@ -633,50 +596,6 @@ export default function OrderDetailPage() {
           </Card>
         </TabsContent>
       </Tabs>
-      <Dialog
-        open={!!outsourcingItem}
-        onOpenChange={(open) => !open && setOutsourcingItem(null)}
-      >
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Terceirizar produção</DialogTitle>
-            <DialogDescription>
-              Escolha o terceiro responsável pela ordem inteira. Todos os itens
-              ativos sairão da produção interna e aparecerão na aba Terceiros. O
-              prazo será mantido na agenda.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-2">
-            <Label>Terceiro responsável</Label>
-            <ThirdPartyPicker
-              value={thirdPartyId}
-              onChange={setThirdPartyId}
-              initial={outsourcingItem?.outsourcing?.thirdParty ?? null}
-            />
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setOutsourcingItem(null)}>
-              Cancelar
-            </Button>
-            <Button
-              disabled={!thirdPartyId || statusMutation.isPending}
-              onClick={() =>
-                outsourcingItem &&
-                statusMutation.mutate({
-                  item: outsourcingItem,
-                  status: "OUTSOURCED",
-                  thirdPartyId,
-                })
-              }
-            >
-              {statusMutation.isPending && (
-                <Loader2 className="size-4 animate-spin" />
-              )}
-              Confirmar terceirização
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
       <Dialog
         open={!!billing}
         onOpenChange={(open) => !open && setBilling(null)}

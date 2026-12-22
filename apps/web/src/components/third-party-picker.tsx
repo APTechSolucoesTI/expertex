@@ -31,16 +31,19 @@ export function ThirdPartyPicker({
   value,
   onChange,
   initial,
+  disabled = false,
 }: {
   value: string;
   onChange: (value: string) => void;
   initial?: ThirdPartyOption | null;
+  disabled?: boolean;
 }) {
   return (
     <SearchableSelect
       label="Terceiro responsável"
       queryKey="third-party-options"
       value={value}
+      disabled={disabled}
       onValueChange={onChange}
       loadOptions={loadOptions}
       initial={initial ? option(initial) : null}
