@@ -1299,6 +1299,88 @@ export class OrdersService {
     });
   }
 
+  async transferToProduction(
+    id: string,
+    status: 'RELEASED' | 'IN_PRODUCTION' | 'COMPLETED',
+    userId?: string,
+  ) {
+    return this.prisma.$transaction(async (tx) => {
+      await this.lockMaterialHold(tx, id);
+      const order = await tx.order.findFirst({
+        where: { id, archivedAt: null },
+        include: { items: { include: { outsourcing: true } } },
+      });
+      if (!order) throw new NotFoundException('Ordem não encontrada.');
+      const active = order.items.filter((item) => item.status !== 'CANCELED');
+      if (!active.length || !active.some((item) => item.outsourced))
+        throw new BadRequestException(
+          'A ordem já está em produção própria ou foi cancelada.',
+        );
+      const outsourced = order.items.filter((item) => item.outsourced);
+      const now = new Date();
+      for (const item of outsourced) {
+        const next = item.status === 'CANCELED' ? item.status : status;
+        const updated = await tx.orderItem.updateMany({
+          where: { id: item.id, outsourced: true, updatedAt: item.updatedAt },
+          data: {
+            outsourced: false,
+            status: next,
+            ...(next !== 'CANCELED' && {
+              productionStart:
+                next === 'RELEASED' ? null : (item.productionStart ?? now),
+              productionEnd:
+                next === 'COMPLETED' ? (item.productionEnd ?? now) : null,
+            }),
+          },
+        });
+        if (updated.count !== 1)
+          throw new BadRequestException(
+            'A ordem mudou. Atualize a página e tente novamente.',
+          );
+        await tx.productionEvent.create({
+          data: {
+            orderItemId: item.id,
+            previousStatus: item.status,
+            newStatus: next,
+            note:
+              'Transferido para produção própria' +
+              (item.outsourcing?.supplier
+                ? ` (terceiro anterior: ${item.outsourcing.supplier})`
+                : ''),
+            userId,
+          },
+        });
+      }
+      await tx.auditLog.create({
+        data: {
+          userId,
+          action: 'TRANSFER_TO_PRODUCTION',
+          entity: 'Order',
+          entityId: id,
+          oldValue: outsourced.map((item) => ({
+            id: item.id,
+            status: item.status,
+            productionStart: item.productionStart?.toISOString() ?? null,
+            productionEnd: item.productionEnd?.toISOString() ?? null,
+            outsourcing: item.outsourcing && {
+              ...item.outsourcing,
+              sentAt: item.outsourcing.sentAt?.toISOString() ?? null,
+              expectedReturn:
+                item.outsourcing.expectedReturn?.toISOString() ?? null,
+              returnedAt: item.outsourcing.returnedAt?.toISOString() ?? null,
+            },
+          })),
+          newValue: { status, outsourced: false, items: outsourced.length },
+        },
+      });
+      await tx.outsourcing.deleteMany({
+        where: { orderItemId: { in: outsourced.map((item) => item.id) } },
+      });
+      await tx.order.update({ where: { id }, data: { updatedById: userId } });
+      return { id, stage: status };
+    });
+  }
+
   async changeOutsourcingStage(
     id: string,
     stage: 'CUTTING' | 'SENT',

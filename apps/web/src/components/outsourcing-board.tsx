@@ -1,6 +1,6 @@
 "use client";
 
-import { outsourcingLanes } from "@expertex/shared";
+import { outsourcingLanes, productionLanes } from "@expertex/shared";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Ban, GripVertical, Loader2 } from "lucide-react";
 import Link from "next/link";
@@ -13,6 +13,14 @@ import { SearchableSelect } from "@/components/searchable-select";
 import { OrderStatusSummary } from "@/components/order-status";
 import { OrderItemsSummary } from "@/components/order-items-summary";
 import { Button } from "@/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { api, formatCurrency, formatDate } from "@/lib/api";
 import { invalidateOrderViews } from "@/lib/order-views";
 import type { Order } from "@/lib/types";
@@ -35,6 +43,21 @@ export function OutsourcingBoard({
   const router = useRouter();
   const [dragging, setDragging] = useState<Order | null>(null);
   const [overLane, setOverLane] = useState<string | null>(null);
+  const [transferOrder, setTransferOrder] = useState<Order | null>(null);
+  const [transferStatus, setTransferStatus] = useState("IN_PRODUCTION");
+  const transfer = useMutation({
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
+      api(`/orders/${id}/transfer-to-production`, {
+        method: "POST",
+        body: JSON.stringify({ status }),
+      }),
+    onSuccess: () => {
+      toast.success("Ordem transferida para produção própria.");
+      setTransferOrder(null);
+      void invalidateOrderViews(qc);
+    },
+    onError: (error) => toast.error(error.message),
+  });
   const receive = useMutation({
     mutationFn: (order: Order) =>
       api(
@@ -67,7 +90,8 @@ export function OutsourcingBoard({
     },
     onError: (error) => toast.error(error.message),
   });
-  const busy = pending || receive.isPending || preparation.isPending;
+  const busy =
+    pending || receive.isPending || preparation.isPending || transfer.isPending;
   const allowed = (order: Order): string[] =>
     order.materialHoldReason
       ? []
@@ -284,6 +308,27 @@ export function OutsourcingBoard({
                               </Button>
                             )}
                           </div>
+                          {administrative &&
+                            canReceive &&
+                            !order.materialHoldReason && (
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                className="mt-2 h-auto min-h-8 w-full whitespace-normal py-2 text-xs"
+                                disabled={busy}
+                                onClick={() => {
+                                  setTransferOrder(order);
+                                  setTransferStatus(
+                                    order.outsourcingStage === "RECEIVED" ||
+                                      order.outsourcingStage === "BILLED"
+                                      ? "COMPLETED"
+                                      : "IN_PRODUCTION",
+                                  );
+                                }}
+                              >
+                                Transferir para produção própria
+                              </Button>
+                            )}
                         </article>
                       );
                     })}
@@ -308,6 +353,61 @@ export function OutsourcingBoard({
           )}
         </div>
       </div>
+      <Dialog
+        open={!!transferOrder}
+        onOpenChange={(open) => {
+          if (!open && !transfer.isPending) setTransferOrder(null);
+        }}
+      >
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Transferir para produção própria</DialogTitle>
+            <DialogDescription>
+              A OS #{transferOrder?.number} inteira será transferida para a
+              produção própria, preservando os itens, valores, faturamento e
+              histórico.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2">
+            <p className="text-sm font-medium">Etapa de produção</p>
+            <SearchableSelect
+              label="Etapa de produção"
+              value={transferStatus}
+              onValueChange={setTransferStatus}
+              disabled={transfer.isPending}
+              options={productionLanes
+                .filter(([stage]) =>
+                  ["RELEASED", "IN_PRODUCTION", "COMPLETED"].includes(stage),
+                )
+                .map(([value, label]) => ({ value, label }))}
+            />
+          </div>
+          <DialogFooter>
+            <Button
+              variant="outline"
+              disabled={transfer.isPending}
+              onClick={() => setTransferOrder(null)}
+            >
+              Cancelar
+            </Button>
+            <Button
+              disabled={transfer.isPending || !transferOrder}
+              onClick={() => {
+                if (transferOrder)
+                  transfer.mutate({
+                    id: transferOrder.id,
+                    status: transferStatus,
+                  });
+              }}
+            >
+              {transfer.isPending && (
+                <Loader2 className="mr-2 size-4 animate-spin" />
+              )}
+              Confirmar transferência
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }

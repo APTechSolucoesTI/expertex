@@ -189,6 +189,22 @@ export class OrdersController {
   ) {
     return this.service.outsource(id, body.thirdPartyId, user.id);
   }
+  @Post(':id/transfer-to-production')
+  @RequirePermissions('pcp:view', 'orders:change_production')
+  transferToProduction(
+    @Param('id', new ZodPipe(z.string().uuid())) id: string,
+    @Body(
+      new ZodPipe(
+        z.object({
+          status: z.enum(['RELEASED', 'IN_PRODUCTION', 'COMPLETED']),
+        }),
+      ),
+    )
+    body: { status: 'RELEASED' | 'IN_PRODUCTION' | 'COMPLETED' },
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.service.transferToProduction(id, body.status, user.id);
+  }
   @Post(':id/outsourcing-stage')
   @RequirePermissions('orders:change_production')
   changeOutsourcingStage(
